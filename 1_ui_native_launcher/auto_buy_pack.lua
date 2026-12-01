@@ -1925,25 +1925,25 @@ local function buildUI()
         pcall(addCategory, "Auto Buy By Boren", "ShoppingCart")
     end
 
-    -- Tab 1: Buy Pack + Pilih dari GitHub / Custom
+    -- Tab 1: Buy Pack
     local uiBuy = UserInterface.new("1. Buy Pack", "ShoppingCart")
-    uiBuy:addLabelApp("Auto Buy By Boren (GitHub + Lokal)", "ShoppingCart")
-    uiBuy:addToggleButton("START / STOP Buy Pack", false, "bp_run_power")
-    uiBuy:addDisplayList("Status Bot (Console)", "[]", "bp_status_list")
+    uiBuy:addLabelApp("Boren Buy Pack (GitHub + Local)", "ShoppingCart")
+    uiBuy:addToggleButton("Start / Stop", false, "bp_run_power")
+    uiBuy:addDisplayList("Bot Status", "[]", "bp_status_list")
     uiBuy:addDivider()
-    uiBuy:addInputString("Cari Pack (Ketik Nama/Kode)", CFG.shop_search, "Cari", "Mis: Small Seed / world_lock / custom", "Search", "bp_shop_search")
-    uiBuy:addButton("Cari Spesifik di List GL", "bp_btn_filter_list")
-    uiBuy:addButton("Pilih Hasil Pencarian (Popup Klik)", "bp_btn_open_search_popup")
-    uiBuy:addButton("[SYNC] Update Pack List dari GitHub", "bp_btn_sync_github")
-    uiBuy:addDisplayList("Hasil Pencarian Pack", "[]", "bp_shop_results_list")
+    uiBuy:addInputString("Pack Search", CFG.shop_search, "Search", "Mis: Small Seed / world_lock", "Search", "bp_shop_search")
+    uiBuy:addButton("Filter List", "bp_btn_filter_list")
+    uiBuy:addButton("Pack Picker", "bp_btn_open_search_popup")
+    uiBuy:addButton("Sync GitHub", "bp_btn_sync_github")
+    uiBuy:addDisplayList("Search Results", "[]", "bp_shop_results_list")
 
     if uiBuy.addDialog and uiBuy.addChildButton then
         local bucketDefs = {
-            [0] = { title = "Pilih Pack: Custom Lokal Anda", sub = "Pack buatan sendiri di boren_custom_packs.txt" },
-            [1] = { title = "Pilih Pack: Locks, Basics & Baju", sub = "World Lock, Small Lock, Vend, Jammer, Baju, Upgrade" },
-            [2] = { title = "Pilih Pack: Seeds, Farm, Weather & Blast", sub = "SSP, Rare Seed, Spray, Splice, Weather, Blast" },
-            [3] = { title = "Pilih Pack: Profesi (Surg, Fish, Ghost, Crime)", sub = "Surgical Kit, Fishing, Ghost, Crime, Geiger, Science" },
-            [4] = { title = "Pilih Pack: Theme Packs & Aksesoris", sub = "Astro, Vegas, Superhero, Shades, Vehicles, dll" },
+            [0] = { title = "Custom Local Packs", sub = "boren_custom_packs.txt" },
+            [1] = { title = "Locks, Basics & Clothes", sub = "WL, Small Lock, Vend, Jammer" },
+            [2] = { title = "Seeds, Farm & Weather", sub = "SSP, Rare Seed, Spray, Blast" },
+            [3] = { title = "Professions (Surg/Fish/Ghost)", sub = "Surgery, Fishing, Crime, Geiger" },
+            [4] = { title = "Theme Packs & Items", sub = "Astro, Vegas, Shades, Vehicles" },
         }
         local buckets = { [0] = {}, [1] = {}, [2] = {}, [3] = {}, [4] = {} }
         for idx, entry in ipairs(PACK_CATALOG) do
@@ -1952,7 +1952,7 @@ local function buildUI()
         end
         for b = 0, 4 do
             if #buckets[b] > 0 then
-                local dlg = uiBuy:addDialog(bucketDefs[b].title, string.format("%s (%d pack)", bucketDefs[b].sub, #buckets[b]), {})
+                local dlg = uiBuy:addDialog(bucketDefs[b].title, string.format("%s (%d)", bucketDefs[b].sub, #buckets[b]), {})
                 if dlg and dlg.menu then
                     for _, itemRef in ipairs(buckets[b]) do
                         local it = itemRef.entry
@@ -1968,52 +1968,56 @@ local function buildUI()
     end
 
     uiBuy:addDivider()
-    uiBuy:addInputString("Kode Buy Terpilih (Debug Pack)", CFG.pack_name, "Debug Pack", "Kode paket yg dikirim ke server", "ShoppingBag", "bp_pack_name")
-    uiBuy:addInputInt("Price (Harga 1 Pack Gems)", tostring(CFG.pack_price), "Price", "2000", "Diamond", "bp_pack_price")
-    uiBuy:addInputInt("Jumlah Pack yg Dibeli (0 = Habis)", tostring(CFG.target_packs), "Jumlah Pack", "0 = Sampai Gems Habis", "Flag", "bp_target_packs")
+    uiBuy:addInputString("Debug Pack", CFG.pack_name, "Debug Pack", "world_lock", "ShoppingBag", "bp_pack_name")
+    uiBuy:addTooltip("Warning", "Harus sesuai kode debug store agar server merespon pembelian.", "Error", false)
+    uiBuy:addInputInt("Price (Gems)", tostring(CFG.pack_price), "Price", "2000", "Diamond", "bp_pack_price")
+    uiBuy:addInputInt("Buy Target", tostring(CFG.target_packs), "Target", "0 = Max", "Flag", "bp_target_packs")
+    uiBuy:addTooltip("Warning", "Isi 0 = beli sampai gems habis. Tanpa Save World dibatasi maks 200 pack.", "Error", false)
     if uiBuy.addExpandableToggle and uiBuy.addChildInputString and uiBuy.addChildToggle then
-        local advIds = uiBuy:addExpandableToggle("Pengaturan ID Item Drop (Otomatis)", false, "bp_adv_ids", false, true)
-        uiBuy:addChildToggle(advIds.list_child, "Auto-Deteksi ID Tambahan saat Beli", CFG.auto_learn_items, "bp_auto_learn")
-        uiBuy:addChildInputString(advIds.list_child, "ID Item Pack (untuk Drop)", CFG.pack_item_ids_text, "ID List", "Pisahkan koma, mis: 242", "FormatListNumbered", "bp_item_ids")
+        local advIds = uiBuy:addExpandableToggle("Item IDs", false, "bp_adv_ids", false, true)
+        uiBuy:addChildToggle(advIds.list_child, "Auto Learn IDs", CFG.auto_learn_items, "bp_auto_learn")
+        uiBuy:addChildInputString(advIds.list_child, "Drop Item IDs", CFG.pack_item_ids_text, "IDs", "242", "FormatListNumbered", "bp_item_ids")
     else
-        uiBuy:addInputString("ID Item Pack (untuk Drop)", CFG.pack_item_ids_text, "ID List", "Pisahkan koma, mis: 242", "FormatListNumbered", "bp_item_ids")
-        uiBuy:addToggle("Auto-Deteksi ID Tambahan saat Beli", CFG.auto_learn_items, "bp_auto_learn", true)
+        uiBuy:addInputString("Drop Item IDs", CFG.pack_item_ids_text, "IDs", "242", "FormatListNumbered", "bp_item_ids")
+        uiBuy:addToggle("Auto Learn IDs", CFG.auto_learn_items, "bp_auto_learn", true)
     end
 
-    -- Tab 2: World Save & Drop Settings
-    local uiDrop = UserInterface.new("2. World Save", "Inventory")
-    uiDrop:addLabelApp("Auto Buy By Boren - World Save", "Inventory")
-    uiDrop:addTooltip("Info World Save", "Jika dikosongkan: beli maksimal 200 pack di world mana saja tanpa auto-drop. Jika diisi: warp ke World Save, bisa aktifkan Auto Drop, dan aktifkan Anti-Take saat Buy & Drop.", "Info", false)
-    uiDrop:addInputString("World Save / Drop (Kosongkan = Beli Saja)", CFG.drop_world, "World Save", "NAMAWORLD atau WORLD|DOOR", "Public", "bp_drop_world")
-    uiDrop:addInputString("Door ID Save (Opsional)", CFG.drop_door, "Door ID", "Kosongkan jika tanpa ID", "DoorFront", "bp_drop_door")
-    uiDrop:addInputInt("Auto-Drop Per (Max 200)", tostring(CFG.drop_threshold), "Batas", "200", "Layers", "bp_drop_thresh")
+    -- Tab 2: Save World
+    local uiDrop = UserInterface.new("2. Save World", "Inventory")
+    uiDrop:addLabelApp("Save World & Drop", "Inventory")
+    uiDrop:addInputString("Save World", CFG.drop_world, "Save World", "WORLD atau WORLD|DOOR", "Public", "bp_drop_world")
+    uiDrop:addTooltip("Warning", "Jika kosong: beli maks 200 pack di world mana saja tanpa auto-drop.", "Error", false)
+    uiDrop:addInputString("Door ID", CFG.drop_door, "Door ID", "Optional", "DoorFront", "bp_drop_door")
+    uiDrop:addInputInt("Drop Limit", tostring(CFG.drop_threshold), "Limit", "200", "Layers", "bp_drop_thresh")
     uiDrop:addDivider()
-    uiDrop:addToggle("Auto Drop ke World Save (Opsional)", CFG.auto_drop, "bp_auto_drop", true)
-    uiDrop:addToggle("Pakai Drop GL (Tanpa Popup Allow)", CFG.use_gl_drop, "bp_use_gl_drop", true)
-    uiDrop:addToggle("Anti-Take Saat Buy Banyak & Drop", CFG.anti_retake, "bp_anti_retake", true)
-    uiDrop:addButton("Set Titik Awal Drop di Posisi Saya", "bp_btn_set_drop_pos")
-    uiDrop:addButton("Reset Titik Drop ke Otomatis (0,0)", "bp_btn_reset_drop_pos")
-    uiDrop:addSlider("Max Stack Per Tile", 5, 19, CFG.max_stacks_per_tile, 1, false, "bp_max_stacks")
-    uiDrop:addSlider("Delay Buy (ms)", 500, 3000, CFG.delay_buy, 100, false, "bp_delay_buy")
-    uiDrop:addSlider("Delay Drop (ms)", 200, 1500, CFG.delay_drop, 50, false, "bp_delay_drop")
-    uiDrop:addSlider("Delay Warp (ms)", 3000, 8000, CFG.delay_warp, 250, false, "bp_delay_warp")
+    uiDrop:addToggle("Auto Drop", CFG.auto_drop, "bp_auto_drop", true)
+    uiDrop:addTooltip("Warning", "Jika OFF di Save World, bot berhenti di 200 item tanpa drop ke lantai.", "Error", false)
+    uiDrop:addToggle("Fast Drop (GL)", CFG.use_gl_drop, "bp_use_gl_drop", true)
+    uiDrop:addToggle("Anti-Take", CFG.anti_retake, "bp_anti_retake", true)
+    uiDrop:addTooltip("Warning", "Mengunci collect saat beli banyak & drop di Save World agar item tidak tersedot.", "Error", false)
+    uiDrop:addButton("Set Drop Pos", "bp_btn_set_drop_pos")
+    uiDrop:addButton("Reset Drop Pos", "bp_btn_reset_drop_pos")
+    uiDrop:addSlider("Max Tile Stack", 5, 19, CFG.max_stacks_per_tile, 1, false, "bp_max_stacks")
+    uiDrop:addSlider("Buy Delay (ms)", 500, 3000, CFG.delay_buy, 100, false, "bp_delay_buy")
+    uiDrop:addSlider("Drop Delay (ms)", 200, 1500, CFG.delay_drop, 50, false, "bp_delay_drop")
+    uiDrop:addSlider("Warp Delay (ms)", 3000, 8000, CFG.delay_warp, 250, false, "bp_delay_warp")
 
-    -- Tab 3: Tambah Custom Pack Lokal (boren_custom_packs.txt)
+    -- Tab 3: Custom Pack
     local uiCustom = UserInterface.new("3. Custom Pack", "AddCircle")
-    uiCustom:addLabelApp("Tambah Pack Baru (Simpan Lokal)", "AddCircle")
-    uiCustom:addTooltip("Panduan Format Pack", "Opsi 1 (Cepat 1 baris): isi 'debug_pack:id_pack' atau 'Nama:debug_pack:harga:id_pack'. Opsi 2 (Form Terpisah): isi kolom di bawah. Jika ID kosong, bot tetap bisa deteksi otomatis saat beli!", "Info", false)
-    uiCustom:addInputString("Input Cepat (debug:id / nama:debug:harga:id)", CFG.custom_quick_buf, "Format Cepat", "Contoh: world_lock:242", "Edit", "bp_custom_quick")
+    uiCustom:addLabelApp("Custom Pack (Local)", "AddCircle")
+    uiCustom:addInputString("Quick Add", CFG.custom_quick_buf, "debug:id", "world_lock:242", "Edit", "bp_custom_quick")
+    uiCustom:addTooltip("Warning", "Format cepat 1 baris: debug_pack:id_pack atau nama:debug_pack:harga:id_pack.", "Error", false)
     uiCustom:addDivider()
-    uiCustom:addLabel("Atau Isi Form Terpisah:")
-    uiCustom:addInputString("1. Nama Bebas (Opsional)", CFG.custom_title_buf, "Nama Bebas", "Kosongkan = ikuti Debug Pack", "Label", "bp_custom_title")
-    uiCustom:addInputString("2. Kode Debug Pack (Wajib utk Buy)", CFG.custom_code_buf, "Debug Pack", "Contoh: world_lock / 5seed", "ShoppingBag", "bp_custom_code")
-    uiCustom:addInputString("3. ID Isi Pack (utk Drop, pisah koma)", CFG.custom_ids_buf, "ID Pack", "Contoh: 242 atau 1058,1094", "FormatListNumbered", "bp_custom_ids")
-    uiCustom:addInputInt("4. Harga Pack Gems (Opsional)", CFG.custom_price_buf, "Harga Gems", "0 jika belum tahu", "Diamond", "bp_custom_price")
-    uiCustom:addButton("+ TAMBAH & SIMPAN PACK LOKAL", "bp_btn_add_custom_pack")
+    uiCustom:addInputString("Pack Label", CFG.custom_title_buf, "Label", "Optional", "Label", "bp_custom_title")
+    uiCustom:addInputString("Debug Code", CFG.custom_code_buf, "Debug Code", "world_lock", "ShoppingBag", "bp_custom_code")
+    uiCustom:addTooltip("Warning", "Wajib diisi kode debug paket store yang valid untuk pembelian.", "Error", false)
+    uiCustom:addInputString("Item IDs", CFG.custom_ids_buf, "IDs", "242 / 1058,1094", "FormatListNumbered", "bp_custom_ids")
+    uiCustom:addInputInt("Price (Gems)", CFG.custom_price_buf, "Price", "0", "Diamond", "bp_custom_price")
+    uiCustom:addButton("+ Add & Save", "bp_btn_add_custom_pack")
     uiCustom:addDivider()
-    uiCustom:addButton("Pilih dari Daftar Custom Pack Lokal", "bp_btn_pick_custom_popup")
-    uiCustom:addButton("[CLEAR] Hapus Semua Custom Pack Lokal", "bp_btn_clear_custom_packs")
-    uiCustom:addDisplayList("Daftar Custom Pack Tersimpan", "[]", "bp_custom_list")
+    uiCustom:addButton("Select Custom", "bp_btn_pick_custom_popup")
+    uiCustom:addButton("Clear Custom", "bp_btn_clear_custom_packs")
+    uiCustom:addDisplayList("Custom List", "[]", "bp_custom_list")
 
     pcall(addIntoModule, uiBuy:generateJSON(), "Auto Buy By Boren")
     pcall(addIntoModule, uiDrop:generateJSON(), "Auto Buy By Boren")

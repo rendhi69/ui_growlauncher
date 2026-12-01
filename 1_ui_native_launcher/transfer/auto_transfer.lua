@@ -1668,6 +1668,7 @@ local function createNativeUI(subName, icon)
     function dummy:addInputString(t, v, l, h, ic, al) table.insert(self.items, string.format('{"type":"input_string","text":"%s","value":"%s","label":"%s","hint":"%s","icon":"%s","alias":"%s"}', t, v or "", l or "", h or "", ic or "Public", al)) end
     function dummy:addInputInt(t, v, l, h, ic, al) table.insert(self.items, string.format('{"type":"input_int","text":"%s","value":"%s","label":"%s","hint":"%s","icon":"%s","alias":"%s"}', t, tostring(v or "0"), l or "", h or "", ic or "FormatListNumbered", al)) end
     function dummy:addSlider(t, mn, mx, v, stp, f, al) table.insert(self.items, string.format('{"type":"slider","text":"%s","min":%d,"max":%d,"value":%d,"step":%d,"alias":"%s"}', t, mn, mx, v, stp or 1, al)) end
+    function dummy:addTooltip(t, s, ic, bg) table.insert(self.items, string.format('{"type":"tooltip","text":"%s","support_text":"%s","icon":"%s"}', t, s or "", ic or "Info")) end
     function dummy:addDisplayList(t, s, al) table.insert(self.items, string.format('{"type":"display_list","text":"%s","style":"%s","alias":"%s"}', t, s or "Default", al)) end
     function dummy:generateJSON() return string.format('{"sub_name":"%s","icon":"%s","menu":[%s]}', subName, icon or "PlayArrow", table.concat(self.items, ",")) end
     return dummy
@@ -1676,54 +1677,55 @@ end
 local function registerNativeTransferUI()
     if not addCategory or not addIntoModule then return end
 
-    -- TAB 1: START & MODE
-    local uiMode = createNativeUI("1. Mode & Power", "PlayArrow")
-    uiMode:addLabelApp("Boren Store - Auto Transfer Pro", "Storefront")
-    uiMode:addButton("[START] START TRANSFER BOT", "tf_btn_start")
-    uiMode:addButton("[STOP] STOP TRANSFER BOT", "tf_btn_stop")
-    uiMode:addToggle("Tampilkan Panel ImGui", TF.STATE.show_ui == true, "tf_show_ui", false)
-    uiMode:addToggleButton("[START] START / [STOP] STOP TOGGLE", TF.STATE.running, "tf_run_power")
+    -- TAB 1: MODE & POWER
+    local uiMode = createNativeUI("1. Power", "PlayArrow")
+    uiMode:addLabelApp("Boren Auto Transfer", "Storefront")
+    uiMode:addButton("Start Bot", "tf_btn_start")
+    uiMode:addButton("Stop Bot", "tf_btn_stop")
+    uiMode:addToggle("ImGui Panel", TF.STATE.show_ui == true, "tf_show_ui", false)
+    uiMode:addToggleButton("Start / Stop", TF.STATE.running, "tf_run_power")
     uiMode:addDivider()
-    uiMode:addLabel("Pilih Mode Operasi:")
-    uiMode:addToggle("Auto Vend (Beli dari Toko)", TF.CFG.auto_vend, "tf_toggle_av", true)
-    uiMode:addToggle("Restock (Isi Vend sampai 5k)", TF.CFG.restock, "tf_toggle_rs", true)
-    uiMode:addToggle("Per Item (ON = X WL/item, OFF = Rate)", TF.CFG.per_item, "tf_toggle_pi", true)
-    uiMode:addToggle("Vertical Traversal (Kolom Atas-Bawah)", TF.CFG.vertical, "tf_toggle_vt", true)
-    uiMode:addToggle("ModFly Saat Bergerak", TF.CFG.use_modfly, "tf_toggle_modfly", true)
-    uiMode:addToggle("Auto Collect Item Target", TF.CFG.auto_collect, "tf_toggle_collect", true)
+    uiMode:addToggle("Auto Vend", TF.CFG.auto_vend, "tf_toggle_av", true)
+    uiMode:addTooltip("Warning", "Aktif = beli stok dari Vend di Input World lalu pindah ke Output World.", "Error", false)
+    uiMode:addToggle("Restock Vend", TF.CFG.restock, "tf_toggle_rs", true)
+    uiMode:addTooltip("Warning", "Mengisi otomatis Vending Machine di Output World hingga penuh 5.000.", "Error", false)
+    uiMode:addToggle("Per Item Price", TF.CFG.per_item, "tf_toggle_pi", true)
+    uiMode:addTooltip("Warning", "ON = Harga dalam WL/item; OFF = Mode Rate (jumlah item per 1 WL).", "Error", false)
+    uiMode:addToggle("Vertical Path", TF.CFG.vertical, "tf_toggle_vt", true)
+    uiMode:addToggle("ModFly", TF.CFG.use_modfly, "tf_toggle_modfly", true)
+    uiMode:addToggle("Auto Collect", TF.CFG.auto_collect, "tf_toggle_collect", true)
 
-    -- TAB 2: TARGET & HARGA
-    local uiTarget = createNativeUI("2. Target & Harga", "Category")
-    uiTarget:addLabelApp("Pengaturan Target Item & Harga", "Category")
-    uiTarget:addInputInt("Target Item ID", tostring(TF.CFG.item_id or 4584), "Item ID", "4584", "Category", "tf_input_item_id")
-    uiTarget:addInputInt("Item Price Referensi", tostring(TF.CFG.item_price or 0), "Price", "0", "AttachMoney", "tf_input_price")
-    uiTarget:addInputInt("Item Buy Price (Batas Beli)", tostring(TF.CFG.item_buy_price or 200), "Buy Price", "200", "AttachMoney", "tf_input_buy_price")
+    -- TAB 2: TARGET & PRICE
+    local uiTarget = createNativeUI("2. Target", "Category")
+    uiTarget:addLabelApp("Target Item & Budget", "Category")
+    uiTarget:addInputInt("Item ID", tostring(TF.CFG.item_id or 4584), "Item ID", "4584", "Category", "tf_input_item_id")
+    uiTarget:addInputInt("Sell Price", tostring(TF.CFG.item_price or 0), "Price", "0", "AttachMoney", "tf_input_price")
+    uiTarget:addInputInt("Max Buy Price", tostring(TF.CFG.item_buy_price or 200), "Buy Limit", "200", "AttachMoney", "tf_input_buy_price")
     uiTarget:addDivider()
-    uiTarget:addLabel("Limit Kuota & Budget:")
-    uiTarget:addInputInt("Maksimal Kuota Beli (0 = Unlimit)", tostring(TF.CFG.max_buy_quota or 0), "Quota", "0", "FormatListNumbered", "tf_max_quota")
-    uiTarget:addInputInt("Maksimal Budget WL (0 = Unlimit)", tostring(TF.CFG.max_wl_budget or 0), "Budget", "0", "AccountBalanceWallet", "tf_max_budget")
-    uiTarget:addSlider("Jumlah Drop per Batch", 10, 200, TF.CFG.drop_batch or 200, 10, false, "tf_drop_batch")
+    uiTarget:addInputInt("Max Quota", tostring(TF.CFG.max_buy_quota or 0), "Quota", "0 = Unlimited", "FormatListNumbered", "tf_max_quota")
+    uiTarget:addInputInt("Max Budget (WL)", tostring(TF.CFG.max_wl_budget or 0), "WL Budget", "0 = Unlimited", "AccountBalanceWallet", "tf_max_budget")
+    uiTarget:addSlider("Drop Batch", 10, 200, TF.CFG.drop_batch or 200, 10, false, "tf_drop_batch")
 
-    -- TAB 3: ANTREAN WORLD
-    local uiWorld = createNativeUI("3. Antrean World", "Public")
-    uiWorld:addLabelApp("Daftar World Input & Output", "Public")
-    uiWorld:addInputString("Input Worlds (Pisahkan Koma)", TF.CFG.input_world_raw or "", "Input Worlds", "WORLD1|DOOR, WORLD2", "Public", "tf_in_world")
-    uiWorld:addInputString("Output Worlds (Pisahkan Koma)", TF.CFG.output_world_raw or "", "Output Worlds", "WORLD1|DOOR, WORLD2", "Public", "tf_out_world")
-    uiWorld:addButton("[SAVE] Simpan & Terapkan Antrean World", "tf_btn_apply_worlds")
-    uiWorld:addButton("[RESET] Reset Status Antrean (Ready)", "tf_btn_reset_queue")
-    uiWorld:addButton("[CLEAR] Kosongkan Antrean World", "tf_btn_clear_queue")
+    -- TAB 3: WORLDS
+    local uiWorld = createNativeUI("3. Worlds", "Public")
+    uiWorld:addLabelApp("Input & Output Queue", "Public")
+    uiWorld:addInputString("Input Worlds", TF.CFG.input_world_raw or "", "Input", "WORLD1|DOOR, WORLD2", "Public", "tf_in_world")
+    uiWorld:addInputString("Output Worlds", TF.CFG.output_world_raw or "", "Output", "WORLD1|DOOR, WORLD2", "Public", "tf_out_world")
+    uiWorld:addButton("Save Queue", "tf_btn_apply_worlds")
+    uiWorld:addButton("Reset Queue", "tf_btn_reset_queue")
+    uiWorld:addButton("Clear Queue", "tf_btn_clear_queue")
 
-    -- TAB 4: DELAY & GERAK
-    local uiDelay = createNativeUI("4. Delay & Gerak", "Build")
-    uiDelay:addLabelApp("Pengaturan Kecepatan & Delay", "Build")
-    uiDelay:addSlider("Delay Langkah Bot (ms)", 50, 400, TF.CFG.step_delay or 110, 10, false, "tf_slider_step_delay")
-    uiDelay:addSlider("Delay Warp Antar World (ms)", 2000, 8000, TF.CFG.warp_delay or 4500, 250, false, "tf_slider_warp_delay")
-    uiDelay:addSlider("Delay Interaksi Vend (ms)", 100, 1000, TF.CFG.vend_delay or 250, 50, false, "tf_slider_vend_delay")
+    -- TAB 4: DELAY
+    local uiDelay = createNativeUI("4. Delay", "Build")
+    uiDelay:addLabelApp("Speed & Delay", "Build")
+    uiDelay:addSlider("Step Delay (ms)", 50, 400, TF.CFG.step_delay or 110, 10, false, "tf_slider_step_delay")
+    uiDelay:addSlider("Warp Delay (ms)", 2000, 8000, TF.CFG.warp_delay or 4500, 250, false, "tf_slider_warp_delay")
+    uiDelay:addSlider("Vend Delay (ms)", 100, 1000, TF.CFG.vend_delay or 250, 50, false, "tf_slider_vend_delay")
 
-    -- TAB 5: TELEMETRI & LOG
-    local uiLog = createNativeUI("5. Telemetri & Log", "Terminal")
-    uiLog:addLabelApp("Status Telemetri & Aktivitas", "Terminal")
-    uiLog:addButton("[CLEAR] Bersihkan Catatan Log", "tf_btn_clear_log")
+    -- TAB 5: LOGS
+    local uiLog = createNativeUI("5. Logs", "Terminal")
+    uiLog:addLabelApp("Activity Logs", "Terminal")
+    uiLog:addButton("Clear Logs", "tf_btn_clear_log")
 
     addCategory("Boren Transfer", "Storefront")
     local ok1, j1 = pcall(function() return uiMode:generateJSON() end)

@@ -847,16 +847,17 @@ local function registerNativeMenu()
     if UserInterface and UserInterface.new then
         local okU, ui = pcall(UserInterface.new, "Auto Chemsynth", "PlayArrow")
         if okU and ui and ui.generateJSON then
-            ui:addLabelApp("Boren Store - Auto Chemsynth v" .. CS.VERSION, "Storefront")
-            ui:addButton("START CHEMSYNTH", "cs_btn_start")
-            ui:addButton("STOP CHEMSYNTH", "cs_btn_stop")
+            ui:addLabelApp("Boren Auto Chemsynth v" .. CS.VERSION, "Storefront")
+            ui:addButton("Start Bot", "cs_btn_start")
+            ui:addButton("Stop Bot", "cs_btn_stop")
             ui:addButton("Scan Setup", "cs_btn_scan")
-            ui:addButton("Dump Tile Extra", "cs_btn_dump")
-            ui:addToggle("Tampilkan Panel ImGui", CS.STATE.show_ui, "cs_show_ui", false)
+            ui:addButton("Dump Extra", "cs_btn_dump")
+            ui:addToggle("ImGui Panel", CS.STATE.show_ui, "cs_show_ui", false)
             ui:addToggle("Auto Loop", CS.CFG.auto_loop, "cs_auto_loop", false)
-            ui:addToggle("Auto Wrench Processor", CS.CFG.auto_start, "cs_auto_start", false)
-            ui:addToggle("Pakai Solvent saat Buntu", CS.CFG.use_solvent, "cs_use_solvent", false)
-            ui:addSlider("Delay Tool (ms)", 150, 1000, CS.CFG.action_delay, 50, false, "cs_delay")
+            ui:addToggle("Auto Wrench", CS.CFG.auto_start, "cs_auto_start", false)
+            ui:addToggle("Use Solvent", CS.CFG.use_solvent, "cs_use_solvent", false)
+            if ui.addTooltip then ui:addTooltip("Warning", "Otomatis memakai Solvent jika kombinasi processor buntu.", "Error", false) end
+            ui:addSlider("Tool Delay (ms)", 150, 1000, CS.CFG.action_delay, 50, false, "cs_delay")
             local okJ, out = pcall(function() return ui:generateJSON() end)
             if okJ and type(out) == "string" and out ~= "" then js = out end
         end
