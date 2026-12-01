@@ -375,6 +375,7 @@ local CFG = {
     max_stacks_per_tile = tonumber(loadPref("max_stacks_per_tile", 18)) or 18,
 
     use_gl_drop         = (loadPref("use_gl_drop", true) ~= false),
+    auto_drop           = (loadPref("auto_drop", true) ~= false),
     anti_retake         = (loadPref("anti_retake", true) ~= false),
     auto_learn_items    = (loadPref("auto_learn_items", true) ~= false),
     shop_search         = tostring(loadPref("shop_search", "") or ""),
@@ -659,8 +660,8 @@ local function hasAnyTrackedItem(itemIDs)
     return false
 end
 
-local function hasReachedDropThreshold(itemIDs)
-    local thresh = math.max(1, math.min(200, tonumber(CFG.drop_threshold) or 200))
+local function hasReachedDropThreshold(itemIDs, overrideThresh)
+    local thresh = overrideThresh or math.max(1, math.min(200, tonumber(CFG.drop_threshold) or 200))
     if getInventory then
         local snap = snapshotInventory()
         for _, id in ipairs(itemIDs) do
@@ -745,6 +746,7 @@ local function syncInputsFromGL()
     if dThresh and dThresh >= 1 then CFG.drop_threshold = math.min(200, dThresh) end
 
     CFG.use_gl_drop = readGLBool("bp_use_gl_drop", CFG.use_gl_drop)
+    CFG.auto_drop   = readGLBool("bp_auto_drop", CFG.auto_drop)
     CFG.anti_retake = readGLBool("bp_anti_retake", CFG.anti_retake)
     CFG.auto_learn_items = readGLBool("bp_auto_learn", CFG.auto_learn_items)
 end
@@ -982,25 +984,38 @@ end
 -- ============================================================================
 -- 5. ANTI-RETAKE COLLECT GUARD & WARP
 -- ============================================================================
-local function applyDropCollectGuard(droppingNow)
+local function applyDropCollectGuard(activeNow)
     if not CFG.anti_retake then
         STATE.anti_take_active = false
         return
     end
-    STATE.anti_take_active = (droppingNow == true)
-    if droppingNow then
+    local enable = (activeNow == true)
+    STATE.anti_take_active = enable
+    if enable then
         if STATE.saved_ac_toggle == nil then
             STATE.saved_ac_toggle = readGLBool("Auto Collect", false)
             STATE.saved_anti_toggle = readGLBool("Anti Collect", false)
         end
         if editToggle then
             pcall(editToggle, "Auto Collect", false)
-            pcall(editToggle, "Anti Collect", true)
             pcall(editToggle, "AutoCollect", false)
+            pcall(editToggle, "Anti Collect", true)
+            pcall(editToggle, "Anti-Collect", true)
             pcall(editToggle, "AntiCollect", true)
-        elseif editValue then
+        end
+        if editValue then
             pcall(editValue, "Auto Collect", false)
+            pcall(editValue, "AutoCollect", false)
             pcall(editValue, "Anti Collect", true)
+            pcall(editValue, "Anti-Collect", true)
+            pcall(editValue, "AntiCollect", true)
+        end
+        if bot then
+            pcall(function()
+                if bot.auto_collect ~= nil then bot.auto_collect = false end
+                if bot.collect ~= nil then bot.collect = false end
+                if bot.anti_collect ~= nil then bot.anti_collect = true end
+            end)
         end
     else
         if editToggle then
@@ -1011,6 +1026,22 @@ local function applyDropCollectGuard(droppingNow)
                 pcall(editToggle, "Anti Collect", STATE.saved_anti_toggle)
             end
         end
+        if editValue then
+            if STATE.saved_ac_toggle ~= nil then
+                pcall(editValue, "Auto Collect", STATE.saved_ac_toggle)
+            end
+            if STATE.saved_anti_toggle ~= nil then
+                pcall(editValue, "Anti Collect", STATE.saved_anti_toggle)
+            end
+        end
+        if bot then
+            pcall(function()
+                if STATE.saved_ac_toggle ~= nil and bot.auto_collect ~= nil then bot.auto_collect = STATE.saved_ac_toggle end
+                if STATE.saved_anti_toggle ~= nil and bot.anti_collect ~= nil then bot.anti_collect = STATE.saved_anti_toggle end
+            end)
+        end
+        STATE.saved_ac_toggle = nil
+        STATE.saved_anti_toggle = nil
     end
 end
 
@@ -1247,7 +1278,10 @@ local function onSendPacketHook(ptype, pktStr)
 end
 
 local function onSendPacketRawHook(pkt)
-    if STATE.anti_take_active and type(pkt) == "table" and tonumber(pkt.type) == 11 then
+    if not STATE.anti_take_active or not pkt then return false end
+    local pt = nil
+    pcall(function() pt = tonumber(pkt.type) end)
+    if pt == 11 then
         return true
     end
     return false
@@ -1256,14 +1290,31 @@ end
 local function ensureHooks()
     if STATE.hooks_installed then return end
     STATE.hooks_installed = true
-    if addHook then
-        pcall(addHook, onVariantHook, "onvariant")
-        pcall(addHook, onSendPacketHook, "onsendpacket")
-        pcall(addHook, onSendPacketRawHook, "onsendpacketraw")
+    onVariant = onVariantHook
+    OnVariant = onVariantHook
+    onSendPacket = onSendPacketHook
+    OnSendPacket = onSendPacketHook
+    onSendPacketRaw = onSendPacketRawHook
+    OnSendPacketRaw = onSendPacketRawHook
+    _G.onVariant = onVariantHook
+    _G.OnVariant = onVariantHook
+    _G.onSendPacket = onSendPacketHook
+    _G.OnSendPacket = onSendPacketHook
+    _G.onSendPacketRaw = onSendPacketRawHook
+    _G.OnSendPacketRaw = onSendPacketRawHook
+
+    for _, hFn in ipairs({ addHook, AddHook }) do
+        if type(hFn) == "function" then
+            pcall(hFn, onVariantHook, "onvariant")
+            pcall(hFn, onVariantHook, "onVariant")
+            pcall(hFn, onSendPacketHook, "onsendpacket")
+            pcall(hFn, onSendPacketHook, "onSendPacket")
+            pcall(hFn, onSendPacketRawHook, "onsendpacketraw")
+            pcall(hFn, onSendPacketRawHook, "onSendPacketRaw")
+        end
     end
-    if applyHook then
-        pcall(applyHook)
-    end
+    if applyHook then pcall(applyHook) end
+    if ApplyHook then pcall(ApplyHook) end
 end
 
 -- ============================================================================
@@ -1583,10 +1634,18 @@ local function runBuyPackLoop()
     end
 
     local dropW, dropD = parseWorldAndDoor(CFG.drop_world, CFG.drop_door)
-    if dropW == "" then
-        setStatus("Error Input", "World Save belum diisi!")
-        notifyUser("Isi World Save dulu!")
-        return
+    local hasSaveWorld = (dropW ~= "")
+    local doAutoDrop   = hasSaveWorld and (CFG.auto_drop == true)
+
+    -- Batas beli:
+    -- 1. Tanpa World Save -> Maksimal 200 pack di world mana saja saat ini, tidak drop otomatis.
+    -- 2. Dengan World Save & Auto Drop OFF -> Maksimal 200 pack di World Save, tidak drop otomatis.
+    -- 3. Dengan World Save & Auto Drop ON -> Beli sesuai target (0 = sampai gems habis) + auto drop.
+    local maxBuyCap = math.max(0, math.floor(tonumber(CFG.target_packs) or 0))
+    if not doAutoDrop then
+        if maxBuyCap <= 0 or maxBuyCap > 200 then
+            maxBuyCap = 200
+        end
     end
 
     STATE.packs_bought         = 0
@@ -1600,24 +1659,40 @@ local function runBuyPackLoop()
     STATE.buying_now           = false
     STATE.logged_store_block   = false
 
-    local targetLabel = (CFG.target_packs > 0) and (tostring(CFG.target_packs) .. " pack") or "Sampai Habis"
-    logMsg(string.format("Mulai Direct Buy: pack=%s | price=%d | jumlah=%s | world=%s", packCode, CFG.pack_price, targetLabel, dropW))
-    setStatus("Masuk World Save", (dropD ~= "") and ("Warp ke " .. dropW .. ":" .. dropD) or ("Warp ke " .. dropW))
+    local activeWorld = hasSaveWorld and dropW or getCurrentWorldSafe()
+    local targetLabel = (maxBuyCap > 0) and (tostring(maxBuyCap) .. " pack") or "Sampai Habis"
+    logMsg(string.format("Mulai Direct Buy: pack=%s | price=%d | target=%s | worldSave=%s | autoDrop=%s",
+        packCode, CFG.pack_price, targetLabel, hasSaveWorld and dropW or "(Tanpa Save World)", tostring(doAutoDrop)))
 
-    if getCurrentWorldSafe() ~= dropW or dropD ~= "" then
-        if not warpToWorld(dropW, dropD, true) then
-            setStatus("Gagal Warp Save", "Gagal masuk ke World Save " .. dropW)
-            return
+    if hasSaveWorld then
+        -- Kunci anti-take SEBELUM masuk World Save agar tidak menyedot drop di spawn/lantai
+        if CFG.anti_retake then
+            applyDropCollectGuard(true)
         end
-    end
-
-    applyDropCollectGuard(true)
-
-    local reachedPre = hasReachedDropThreshold(itemIDs)
-    if reachedPre then
-        if not dropPackItemsToWorld(itemIDs) then
-            return
+        setStatus("Masuk World Save", (dropD ~= "") and ("Warp ke " .. dropW .. ":" .. dropD) or ("Warp ke " .. dropW))
+        if getCurrentWorldSafe() ~= dropW or dropD ~= "" then
+            if not warpToWorld(dropW, dropD, true) then
+                setStatus("Gagal Warp Save", "Gagal masuk ke World Save " .. dropW)
+                applyDropCollectGuard(false)
+                return
+            end
         end
+        if CFG.anti_retake then
+            applyDropCollectGuard(true)
+        end
+        if doAutoDrop then
+            local reachedPre = hasReachedDropThreshold(itemIDs)
+            if reachedPre then
+                if not dropPackItemsToWorld(itemIDs) then
+                    applyDropCollectGuard(false)
+                    return
+                end
+                if CFG.anti_retake then applyDropCollectGuard(true) end
+            end
+        end
+    else
+        applyDropCollectGuard(false)
+        setStatus("Siap Beli (Tanpa Save)", string.format("Beli maks %d pack di world %s (Tanpa Auto Drop)", maxBuyCap, activeWorld ~= "" and activeWorld or "saat ini"))
     end
 
     local lastBeforeInv = nil
@@ -1628,13 +1703,14 @@ local function runBuyPackLoop()
             safeSleep(1500)
         else
             local curW = getCurrentWorldSafe()
-            if curW ~= dropW then
+            if hasSaveWorld and curW ~= dropW then
+                if CFG.anti_retake then applyDropCollectGuard(true) end
                 if not warpToWorld(dropW, dropD, true) then
                     safeSleep(1000)
                 end
-                applyDropCollectGuard(true)
-            elseif CFG.target_packs > 0 and STATE.packs_bought >= CFG.target_packs then
-                setStatus("Target Tercapai", string.format("Sudah beli %d/%d pack.", STATE.packs_bought, CFG.target_packs))
+                if CFG.anti_retake then applyDropCollectGuard(true) end
+            elseif maxBuyCap > 0 and STATE.packs_bought >= maxBuyCap then
+                setStatus("Target Tercapai", string.format("Sudah beli %d/%d pack.", STATE.packs_bought, maxBuyCap))
                 break
             elseif CFG.pack_price > 0 and getGems and (function()
                 local okG, curGems = pcall(getGems)
@@ -1653,17 +1729,33 @@ local function runBuyPackLoop()
                 notifyUser("Kode pack ditolak server: " .. packCode)
                 break
             else
-                local needDrop, fullId = hasReachedDropThreshold(itemIDs)
+                local checkThresh = nil
+                if not doAutoDrop then
+                    checkThresh = 200
+                end
+                local needDrop, fullId = hasReachedDropThreshold(itemIDs, checkThresh)
                 if STATE.backpack_full_flag or needDrop then
                     STATE.backpack_full_flag = false
-                    setStatus("Drop Item", fullId and (getItemNameSafe(fullId) .. " mencapai batas drop, drop di " .. dropW) or "Tas penuh, drop di " .. dropW)
-                    if not dropPackItemsToWorld(itemIDs) then
+                    if doAutoDrop then
+                        if CFG.anti_retake then applyDropCollectGuard(true) end
+                        setStatus("Drop Item", fullId and (getItemNameSafe(fullId) .. " mencapai batas drop, drop di " .. dropW) or "Tas penuh, drop di " .. dropW)
+                        if not dropPackItemsToWorld(itemIDs) then
+                            break
+                        end
+                        -- Tetap kunci anti-take setelah drop untuk siklus pembelian berikutnya!
+                        if CFG.anti_retake then applyDropCollectGuard(true) end
+                    else
+                        setStatus("Batas Tas (200)", "Tas penuh / mencapai 200 item (Auto Drop nonaktif / tanpa World Save).")
                         break
                     end
                 else
-                    applyDropCollectGuard(true)
-                    local targetDisp = (CFG.target_packs > 0) and tostring(CFG.target_packs) or "Habis"
-                    setStatus("Membeli Pack", string.format("Beli '%s' #%d/%s (%d Gems) di %s", packCode, STATE.packs_bought + 1, targetDisp, CFG.pack_price, dropW))
+                    -- Pastikan anti-take selalu aktif selama di World Save (saat buy banyak pack pun tidak bisa take!)
+                    if hasSaveWorld and CFG.anti_retake then
+                        applyDropCollectGuard(true)
+                    end
+                    local targetDisp = (maxBuyCap > 0) and tostring(maxBuyCap) or "Habis"
+                    local buyWorldDisp = hasSaveWorld and dropW or (curW ~= "" and curW or "world ini")
+                    setStatus("Membeli Pack", string.format("Beli '%s' #%d/%s (%d Gems) di %s", packCode, STATE.packs_bought + 1, targetDisp, CFG.pack_price, buyWorldDisp))
 
                     local beforeInv = snapshotInventory()
                     local beforeGems = nil
@@ -1746,7 +1838,8 @@ local function runBuyPackLoop()
         end
     end
 
-    if STATE.running and hasAnyTrackedItem(itemIDs) then
+    if STATE.running and doAutoDrop and hasAnyTrackedItem(itemIDs) then
+        if CFG.anti_retake then applyDropCollectGuard(true) end
         setStatus("Drop Akhir", "Drop semua sisa hasil beli ke " .. dropW)
         dropPackItemsToWorld(itemIDs)
     end
@@ -1818,7 +1911,7 @@ local ALL_BP_ALIASES = {
     "bp_run_power", "bp_shop_search", "bp_btn_filter_list", "bp_btn_open_search_popup",
     "bp_btn_sync_github", "bp_pack_name", "bp_pack_price", "bp_target_packs",
     "bp_auto_learn", "bp_item_ids", "bp_drop_world", "bp_drop_door", "bp_drop_thresh",
-    "bp_use_gl_drop", "bp_anti_retake", "bp_btn_set_drop_pos", "bp_btn_reset_drop_pos",
+    "bp_auto_drop", "bp_use_gl_drop", "bp_anti_retake", "bp_btn_set_drop_pos", "bp_btn_reset_drop_pos",
     "bp_max_stacks", "bp_delay_buy", "bp_delay_drop", "bp_delay_warp",
     "bp_custom_quick", "bp_custom_title", "bp_custom_code", "bp_custom_ids", "bp_custom_price",
     "bp_btn_add_custom_pack", "bp_btn_clear_custom_packs", "bp_btn_pick_custom_popup"
@@ -1890,12 +1983,14 @@ local function buildUI()
     -- Tab 2: World Save & Drop Settings
     local uiDrop = UserInterface.new("2. World Save", "Inventory")
     uiDrop:addLabelApp("Auto Buy By Boren - World Save", "Inventory")
-    uiDrop:addInputString("World Save / Drop", CFG.drop_world, "World Save", "NAMAWORLD atau WORLD|DOOR", "Public", "bp_drop_world")
+    uiDrop:addTooltip("Info World Save", "Jika dikosongkan: beli maksimal 200 pack di world mana saja tanpa auto-drop. Jika diisi: warp ke World Save, bisa aktifkan Auto Drop, dan aktifkan Anti-Take saat Buy & Drop.", "Info", false)
+    uiDrop:addInputString("World Save / Drop (Kosongkan = Beli Saja)", CFG.drop_world, "World Save", "NAMAWORLD atau WORLD|DOOR", "Public", "bp_drop_world")
     uiDrop:addInputString("Door ID Save (Opsional)", CFG.drop_door, "Door ID", "Kosongkan jika tanpa ID", "DoorFront", "bp_drop_door")
     uiDrop:addInputInt("Auto-Drop Per (Max 200)", tostring(CFG.drop_threshold), "Batas", "200", "Layers", "bp_drop_thresh")
     uiDrop:addDivider()
+    uiDrop:addToggle("Auto Drop ke World Save (Opsional)", CFG.auto_drop, "bp_auto_drop", true)
     uiDrop:addToggle("Pakai Drop GL (Tanpa Popup Allow)", CFG.use_gl_drop, "bp_use_gl_drop", true)
-    uiDrop:addToggle("Anti-Take Item Saat Drop", CFG.anti_retake, "bp_anti_retake", true)
+    uiDrop:addToggle("Anti-Take Saat Buy Banyak & Drop", CFG.anti_retake, "bp_anti_retake", true)
     uiDrop:addButton("Set Titik Awal Drop di Posisi Saya", "bp_btn_set_drop_pos")
     uiDrop:addButton("Reset Titik Drop ke Otomatis (0,0)", "bp_btn_reset_drop_pos")
     uiDrop:addSlider("Max Stack Per Tile", 5, 19, CFG.max_stacks_per_tile, 1, false, "bp_max_stacks")
@@ -2171,6 +2266,8 @@ local function handleBuyPackUIValue(vtype, name, value)
     elseif name == "bp_drop_thresh" then
         local n = tonumber(value)
         if n and n >= 1 then CFG.drop_threshold = math.min(200, math.floor(n)) end
+    elseif name == "bp_auto_drop" then
+        CFG.auto_drop = (value == true or value == 1 or value == "true" or value == "1")
     elseif name == "bp_use_gl_drop" then
         CFG.use_gl_drop = (value == true or value == 1 or value == "true" or value == "1")
     elseif name == "bp_anti_retake" then
@@ -2215,12 +2312,9 @@ onValue = OnValue
 _G.OnValue = OnValue
 _G.onValue = OnValue
 
+ensureHooks()
 if addHook then
     pcall(addHook, OnValue, "onvalue")
-    pcall(addHook, onVariantHook, "onvariant")
-    pcall(addHook, onSendPacketHook, "onsendpacket")
-    pcall(addHook, onSendPacketRawHook, "onsendpacketraw")
-    STATE.hooks_installed = true
 end
 
 pcall(buildUI)
