@@ -29,8 +29,7 @@ local CS = {
         step_count   = 0,
         last_move    = "-",
         logs         = {},
-        show_ui      = true,
-        inv          = { r = 0, y = 0, g = 0, b = 0, p = 0, cat = 0, str = 0, rep = 0, cen = 0, sol = 0 },
+            inv          = { r = 0, y = 0, g = 0, b = 0, p = 0, cat = 0, str = 0, rep = 0, cen = 0, sol = 0 },
     },
 }
 
@@ -759,87 +758,7 @@ local function doScanNow()
 end
 
 -- ============================================================================
--- 6. COMPACT IMGUI + NATIVE GROWLAUNCHER MENU
--- ============================================================================
-local function formatColors(arr)
-    if not arr or #arr < 10 then return "- - - - - - - - - -" end
-    local out = {}
-    for i = 1, 10 do out[i] = COLOR_NAME[arr[i]] or "." end
-    return table.concat(out, " ")
-end
-
-local function safeCheckbox(label, curVal)
-    local ok, r1, r2 = pcall(ImGui.Checkbox, label, curVal)
-    if not ok then return false, curVal end
-    if type(r1) == "boolean" and type(r2) == "boolean" then
-        return r1, r2
-    elseif type(r1) == "boolean" and r1 ~= curVal then
-        return true, r1
-    end
-    return false, curVal
-end
-
-function onDrawImGui()
-    if (not ImGui) or (not CS.STATE.show_ui) then return end
-    pcall(function()
-        if ImGui.SetNextWindowSize and ImVec2 then
-            local cond = (ImGui.Cond and ImGui.Cond.FirstUseEver) or 4
-            ImGui.SetNextWindowSize(ImVec2(370, 340), cond)
-        end
-        local opened = ImGui.Begin("BOREN CHEMSYNTH v" .. CS.VERSION)
-        if opened then
-            local inv = CS.STATE.inv
-            ImGui.Text(string.format("Status: %s | Solved: %d | Steps: %d", CS.STATE.status, CS.STATE.solved_count, CS.STATE.step_count))
-            if CS.STATE.proc_x then
-                ImGui.Text(string.format("Processor: (%d,%d) | Last: %s", CS.STATE.proc_x, CS.STATE.proc_y, CS.STATE.last_move))
-            else
-                ImGui.Text("Processor: Belum discan")
-            end
-
-            if ImGui.Separator then ImGui.Separator() end
-            ImGui.Text("Cur: " .. formatColors(CS.STATE.cur))
-            ImGui.Text("Tgt: " .. formatColors(CS.STATE.tgt))
-            ImGui.Text(string.format("Chem R:%d Y:%d G:%d B:%d P:%d", inv.r, inv.y, inv.g, inv.b, inv.p))
-            ImGui.Text(string.format("Tool Cat:%d Str:%d Rep:%d Cen:%d Sol:%d", inv.cat, inv.str, inv.rep, inv.cen, inv.sol))
-
-            if ImGui.Separator then ImGui.Separator() end
-            if not CS.STATE.running then
-                if ImGui.Button("START") then CS.start() end
-            else
-                if ImGui.Button("STOP") then CS.stop() end
-            end
-            if ImGui.SameLine then ImGui.SameLine() end
-            if ImGui.Button("Scan") then runAsync(doScanNow) end
-            if ImGui.SameLine then ImGui.SameLine() end
-            if ImGui.Button("Dump Tile Extra") then runAsync(dumpTankExtraDebug) end
-
-            if ImGui.Separator then ImGui.Separator() end
-            local chL, vL = safeCheckbox("Auto Loop", CS.CFG.auto_loop)
-            if chL then CS.CFG.auto_loop = vL end
-            if ImGui.SameLine then ImGui.SameLine() end
-            local chS, vS = safeCheckbox("Auto Wrench", CS.CFG.auto_start)
-            if chS then CS.CFG.auto_start = vS end
-            if ImGui.SameLine then ImGui.SameLine() end
-            local chSol, vSol = safeCheckbox("Solvent", CS.CFG.use_solvent)
-            if chSol then CS.CFG.use_solvent = vSol end
-
-            ImGui.Text("Delay: " .. tostring(CS.CFG.action_delay) .. " ms")
-            if ImGui.SameLine then ImGui.SameLine() end
-            if ImGui.Button("-50##dl") then CS.CFG.action_delay = math.max(150, CS.CFG.action_delay - 50) end
-            if ImGui.SameLine then ImGui.SameLine() end
-            if ImGui.Button("+50##dl") then CS.CFG.action_delay = math.min(1000, CS.CFG.action_delay + 50) end
-
-            if ImGui.Separator then ImGui.Separator() end
-            for i = 1, math.min(6, #CS.STATE.logs) do
-                if ImGui.TextWrapped then ImGui.TextWrapped(tostring(CS.STATE.logs[i]))
-                else ImGui.Text(tostring(CS.STATE.logs[i])) end
-            end
-        end
-        ImGui.End()
-    end)
-end
-OnDrawImGui = onDrawImGui
-
+-- 6. NATIVE GROWLAUNCHER MENU
 -- Menu Native Growlauncher (ikon & skema persis seperti Auto Soil/Plant yang terbukti muncul)
 local function registerNativeMenu()
     if not addIntoModule then return false end
@@ -852,7 +771,6 @@ local function registerNativeMenu()
             ui:addButton("Stop Bot", "cs_btn_stop")
             ui:addButton("Scan Setup", "cs_btn_scan")
             ui:addButton("Dump Extra", "cs_btn_dump")
-            ui:addToggle("ImGui Panel", CS.STATE.show_ui, "cs_show_ui", false)
             ui:addToggle("Auto Loop", CS.CFG.auto_loop, "cs_auto_loop", false)
             ui:addToggle("Auto Wrench", CS.CFG.auto_start, "cs_auto_start", false)
             ui:addToggle("Use Solvent", CS.CFG.use_solvent, "cs_use_solvent", false)
@@ -869,7 +787,6 @@ local function registerNativeMenu()
             '{"type":"button","text":"STOP CHEMSYNTH","alias":"cs_btn_stop"},' ..
             '{"type":"button","text":"Scan Setup","alias":"cs_btn_scan"},' ..
             '{"type":"button","text":"Dump Tile Extra","alias":"cs_btn_dump"},' ..
-            '{"type":"toggle","text":"Tampilkan Panel ImGui","default":true,"alias":"cs_show_ui"},' ..
             '{"type":"toggle","text":"Auto Loop","default":true,"alias":"cs_auto_loop"},' ..
             '{"type":"toggle","text":"Auto Wrench Processor","default":true,"alias":"cs_auto_start"},' ..
             '{"type":"toggle","text":"Pakai Solvent saat Buntu","default":true,"alias":"cs_use_solvent"}' ..
@@ -885,7 +802,6 @@ local function handleVal(name, val)
     elseif name == "cs_btn_stop" then CS.stop()
     elseif name == "cs_btn_scan" then runAsync(doScanNow)
     elseif name == "cs_btn_dump" then runAsync(dumpTankExtraDebug)
-    elseif name == "cs_show_ui" then CS.STATE.show_ui = (val == true)
     elseif name == "cs_auto_loop" then CS.CFG.auto_loop = (val == true)
     elseif name == "cs_auto_start" then CS.CFG.auto_start = (val == true)
     elseif name == "cs_use_solvent" then CS.CFG.use_solvent = (val == true)
@@ -907,7 +823,7 @@ end
 
 local okMenu = registerNativeMenu()
 if setOnValue then
-    for _, al in ipairs({ "cs_btn_start", "cs_btn_stop", "cs_btn_scan", "cs_btn_dump", "cs_show_ui", "cs_auto_loop", "cs_auto_start", "cs_use_solvent", "cs_delay" }) do
+    for _, al in ipairs({ "cs_btn_start", "cs_btn_stop", "cs_btn_scan", "cs_btn_dump", "cs_auto_loop", "cs_auto_start", "cs_use_solvent", "cs_delay" }) do
         pcall(setOnValue, al, function(a1, a2, a3)
             if a2 == al then handleVal(al, a3)
             elseif a1 == al then handleVal(al, a2)
@@ -918,5 +834,5 @@ end
 if applyHook then pcall(applyHook) end
 
 pcall(refreshInvCache)
-addLog(string.format("`2Boren Chemsynth v%s aktif! [Menu:%s ImGui:%s]", CS.VERSION, okMenu and "OK" or "NO", ImGui and "OK" or "NO"))
+addLog(string.format("`2Boren Chemsynth v%s aktif! [Menu:%s]", CS.VERSION, okMenu and "OK" or "NO"))
 return CS
