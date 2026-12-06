@@ -6960,6 +6960,7 @@ refreshNativeDisplayLists = function()
     updateLogDisplayList()
 end
 
+local function initBorenStoreNativeUI()
 local UI_EDIT_STATE = {
     wl_idx = nil, wl_world = "", wl_door = "", wl_del = false,
     tl_idx = nil, tl_world = "", tl_door = "", tl_del = false,
@@ -8227,6 +8228,8 @@ end
 if applyHook then
     pcall(applyHook)
 end
+end
+initBorenStoreNativeUI()
 
 if sendNotification then
     pcall(sendNotification, "Boren Store Auto DF siap!")
