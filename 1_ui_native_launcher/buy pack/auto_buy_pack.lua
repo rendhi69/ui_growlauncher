@@ -381,7 +381,7 @@ local function reloadAllPackSources(allowNetwork)
     PACK_CATALOG = {}
     PACK_BY_CODE = {}
 
-    local sourceTag = "GitHub"
+    local sourceTag = "Database"
     local ghRaw, ghSrc = nil, nil
     if allowNetwork then
         ghRaw, ghSrc = fetchDebugPacksFromGitHub()
@@ -390,7 +390,7 @@ local function reloadAllPackSources(allowNetwork)
     if ghRaw then
         loadPacksIntoCatalog(ghRaw, false)
         writeLocalFileAny(DEBUGPACK_CACHE_PATHS, ghRaw)
-        sourceTag = "GitHub (data-_id_item)"
+        sourceTag = "Online"
     else
         local cacheRaw = readLocalFileAny(DEBUGPACK_CACHE_PATHS)
         if cacheRaw then
@@ -398,7 +398,7 @@ local function reloadAllPackSources(allowNetwork)
             sourceTag = "Cache Lokal"
         else
             loadPacksIntoCatalog(FALLBACK_MINIMAL_PACKS, false)
-            sourceTag = "Minimal Offline"
+            sourceTag = "Offline"
         end
     end
 
@@ -445,7 +445,7 @@ local CFG = {
 local STATE = {
     running              = false,
     step                 = "SIAP",
-    detail               = string.format("Sumber: %s (%d pack + %d custom lokal) siap!", initialPackSrc, initialTotalPacks, initialCustomCount),
+    detail               = string.format("%d pack + %d custom lokal siap!", initialTotalPacks, initialCustomCount),
     packs_bought         = 0,
     items_dropped        = 0,
     full_drop_tiles      = {},
@@ -1930,33 +1930,20 @@ local function stopBuyPack()
 end
 
 -- ============================================================================
--- 9. GROWLAUNCHER CLEAN NATIVE UI (POPUPS + GITHUB SYNC + LOCAL CUSTOM PACKS)
+-- 9. GROWLAUNCHER CLEAN NATIVE UI (COMPACT 5-PER-PAGE LIST + POPUPS)
 -- ============================================================================
 local function initBuyPackNativeUI()
     local selectedCustomIdx = nil
-
-    local function classifyPackBucket(entry)
-        if entry.is_custom then return 0 end
-        local hay = (tostring(entry.title or "") .. " " .. tostring(entry.code or "")):lower()
-        if hay:find("lock") or hay:find("door") or hay:find("vend") or hay:find("jammer")
-            or hay:find("upgrade_backpack") or hay:find("clothes") or hay:find("checkout")
-            or hay:find("change_addr") or hay:find("antigravity") or hay:find("building_blocks")
-            or hay:find("advertiser") then
-            return 1
-        elseif hay:find("seed") or hay:find("spray") or hay:find("splice") or hay:find("farm")
-            or hay:find("weather") or hay:find("blast") then
-            return 2
-        elseif hay:find("surg") or hay:find("fish") or hay:find("crime") or hay:find("silkwor")
-            or hay:find("geiger") or hay:find("zombie") or hay:find("boo_pack") or hay:find("ecto")
-            or hay:find("ghost") or hay:find("chem") or hay:find("science") then
-            return 3
-        end
-        return 4
-    end
+    local packPage = 1
+    local customPage = 1
+    local filterCustomOnly = false
+    local visiblePackMap = {}
+    local visibleCustomMap = {}
 
     local ALL_BP_ALIASES = {
-        "bp_run_power", "bp_shop_search", "bp_btn_filter_list", "bp_btn_open_search_popup",
-        "bp_btn_sync_github", "bp_btn_view_status",
+        "bp_run_power", "bp_shop_search", "bp_filter_custom", "bp_btn_filter_list", "bp_btn_open_search_popup",
+        "bp_btn_page_prev", "bp_btn_page_next", "bp_btn_view_status",
+        "bp_dp_slot_1", "bp_dp_slot_2", "bp_dp_slot_3", "bp_dp_slot_4", "bp_dp_slot_5",
         "bp_pack_name", "bp_pack_price", "bp_target_packs",
         "bp_auto_learn", "bp_item_ids",
         "bp_drop_world", "bp_drop_door", "bp_btn_fill_cur_drop", "bp_drop_thresh",
@@ -1964,7 +1951,8 @@ local function initBuyPackNativeUI()
         "bp_max_stacks", "bp_delay_buy", "bp_delay_drop", "bp_delay_warp",
         "bp_custom_quick", "bp_custom_title", "bp_custom_code", "bp_custom_ids", "bp_custom_price",
         "bp_btn_add_custom_pack", "bp_btn_clear_custom_packs", "bp_btn_pick_custom_popup",
-        "bp_btn_cp_use", "bp_btn_cp_del"
+        "bp_cp_slot_1", "bp_cp_slot_2", "bp_cp_slot_3", "bp_cp_slot_4", "bp_cp_slot_5",
+        "bp_cp_del_mode", "bp_btn_cp_apply", "bp_btn_cp_prev", "bp_btn_cp_next"
     }
 
     local function registerSingleAlias(aliasName)
@@ -1980,49 +1968,65 @@ local function initBuyPackNativeUI()
         end)
     end
 
+    local function getActiveCatalogSlice()
+        local baseList = buildFilteredPackList(CFG.shop_search)
+        if filterCustomOnly then
+            local onlyC = {}
+            for _, it in ipairs(baseList) do
+                if it.is_custom then table.insert(onlyC, it) end
+            end
+            baseList = onlyC
+        end
+        local perPage = 5
+        local totalPages = math.max(1, math.ceil(#baseList / perPage))
+        if packPage < 1 then packPage = 1 end
+        if packPage > totalPages then packPage = totalPages end
+        local startIdx = (packPage - 1) * perPage + 1
+        local endIdx = math.min(#baseList, startIdx + perPage - 1)
+        return baseList, startIdx, endIdx, totalPages
+    end
+
     local function buildBuyTabJSON()
         local uiBuy = UserInterface.new("1. Buy Pack", "ShoppingCart")
         uiBuy:addLabelApp("Boren Buy Pack", "ShoppingCart")
         uiBuy:addToggleButton("Start / Stop", STATE.running, "bp_run_power")
 
         if uiBuy.addDialog then
-            local dlgSelect = uiBuy:addDialog("Select Pack", "Cari & pilih pack dari GitHub atau Custom Lokal", {})
+            local baseList, startIdx, endIdx, totalPages = getActiveCatalogSlice()
+            visiblePackMap = {}
+            local pageSummary = string.format("Hal %d/%d (%d pack) | Pilih 5 pack per halaman", packPage, totalPages, #baseList)
+            local dlgSelect = uiBuy:addDialog("Select Pack", pageSummary, {})
             if dlgSelect and dlgSelect.menu then
                 local sm = dlgSelect.menu
                 if uiBuy.addChildInputString then
-                    uiBuy:addChildInputString(sm, "Search Pack", CFG.shop_search or "", "Search", "Small Seed / world_lock", "Search", "bp_shop_search")
+                    uiBuy:addChildInputString(sm, "Search Pack", CFG.shop_search or "", "Search", "world_lock / seed", "Search", "bp_shop_search")
+                end
+                if uiBuy.addChildToggle then
+                    uiBuy:addChildToggle(sm, "Custom Only", filterCustomOnly == true, "bp_filter_custom")
+                end
+                if #baseList == 0 then
+                    if uiBuy.addChildTooltip then
+                        uiBuy:addChildTooltip(sm, "Kosong", "Tidak ada pack cocok dengan filter/pencarian ini.", "Info", false)
+                    end
+                elseif uiBuy.addChildToggle then
+                    local slotNum = 0
+                    for i = startIdx, endIdx do
+                        slotNum = slotNum + 1
+                        local it = baseList[i]
+                        visiblePackMap[slotNum] = it
+                        local pTxt = (tonumber(it.price) or 0) > 0 and (tostring(it.price) .. "g") or "Store"
+                        local isSelected = (tostring(CFG.pack_name or ""):lower() == tostring(it.code or ""):lower())
+                        local rowLabel = string.format("%d. %s - %s", i, sanitizeDialogText(it.title), pTxt)
+                        uiBuy:addChildToggle(sm, rowLabel, isSelected, "bp_dp_slot_" .. tostring(slotNum))
+                    end
                 end
                 if uiBuy.addChildButton then
-                    uiBuy:addChildButton(sm, "Filter Pack", "bp_btn_filter_list")
-                    uiBuy:addChildButton(sm, "View Search Results", "bp_btn_open_search_popup")
-                    uiBuy:addChildButton(sm, "Sync GitHub", "bp_btn_sync_github")
-                end
-            end
-
-            local bucketDefs = {
-                [0] = { title = "Custom Local Packs", sub = "Pack lokal tersimpan" },
-                [1] = { title = "Locks & Basics", sub = "WL, Small Lock, Vend, Jammer" },
-                [2] = { title = "Seeds & Farm", sub = "SSP, Rare Seed, Spray, Blast" },
-                [3] = { title = "Professions", sub = "Surgery, Fishing, Crime, Geiger" },
-                [4] = { title = "Theme Packs", sub = "Astro, Shades, Vehicles, Items" },
-            }
-            local buckets = { [0] = {}, [1] = {}, [2] = {}, [3] = {}, [4] = {} }
-            for idx, entry in ipairs(PACK_CATALOG) do
-                table.insert(buckets[classifyPackBucket(entry)], { idx = idx, entry = entry })
-            end
-            for b = 0, 4 do
-                if #buckets[b] > 0 then
-                    local dlg = uiBuy:addDialog(bucketDefs[b].title, string.format("%s (%d)", bucketDefs[b].sub, #buckets[b]), {})
-                    if dlg and dlg.menu and uiBuy.addChildButton then
-                        for _, itemRef in ipairs(buckets[b]) do
-                            local it = itemRef.entry
-                            local pTxt = (tonumber(it.price) or 0) > 0 and (tostring(it.price) .. "g") or "Store"
-                            local btnLabel = string.format("%s (%s) [%s]", sanitizeDialogText(it.title), pTxt, sanitizeDialogText(it.code))
-                            local al = "bp_dp_" .. tostring(itemRef.idx)
-                            uiBuy:addChildButton(dlg.menu, btnLabel, al)
-                            registerSingleAlias(al)
-                        end
+                    uiBuy:addChildButton(sm, "Apply Search", "bp_btn_filter_list")
+                    if totalPages > 1 then
+                        uiBuy:addChildButton(sm, "< Prev 5", "bp_btn_page_prev")
+                        uiBuy:addChildButton(sm, "Next 5 >", "bp_btn_page_next")
                     end
+                    uiBuy:addChildButton(sm, "View List", "bp_btn_open_search_popup")
                 end
             end
 
@@ -2142,25 +2146,40 @@ local function initBuyPackNativeUI()
                 end
             end
 
-            local dlgList = uiCustom:addDialog("Custom Pack List", "Pilih atau hapus custom pack tersimpan", {})
+            local totalC = #(CUSTOM_PACKS or {})
+            local cPer = 5
+            local cPages = math.max(1, math.ceil(totalC / cPer))
+            if customPage < 1 then customPage = 1 end
+            if customPage > cPages then customPage = cPages end
+            local cStart = (customPage - 1) * cPer + 1
+            local cEnd = math.min(totalC, cStart + cPer - 1)
+            visibleCustomMap = {}
+
+            local dlgList = uiCustom:addDialog("Custom Pack List", string.format("Hal %d/%d (%d pack) | Pilih atau hapus", customPage, cPages, totalC), {})
             if dlgList and dlgList.menu then
                 local lm = dlgList.menu
-                if #CUSTOM_PACKS == 0 then
+                if totalC == 0 then
                     if uiCustom.addChildTooltip then
                         uiCustom:addChildTooltip(lm, "Custom List Kosong", "Tambahkan pack lewat 'Add Custom Pack' agar tersimpan di lokal.", "Info", false)
                     end
                 elseif uiCustom.addChildToggle then
-                    for i, cp in ipairs(CUSTOM_PACKS) do
+                    local slotN = 0
+                    for i = cStart, cEnd do
+                        slotN = slotN + 1
+                        local cp = CUSTOM_PACKS[i]
+                        visibleCustomMap[slotN] = i
                         local pTxt = (cp.price > 0) and (tostring(cp.price) .. "g") or "0g"
-                        local lbl = string.format("%d. %s [%s] (%s)", i, sanitizeDialogText(cp.title), sanitizeDialogText(cp.code), pTxt)
-                        local al = "bp_cp_pick_" .. tostring(i)
-                        uiCustom:addChildToggle(lm, lbl, selectedCustomIdx == i, al)
-                        registerSingleAlias(al)
+                        local lbl = string.format("%d. %s - %s", i, sanitizeDialogText(cp.title), pTxt)
+                        uiCustom:addChildToggle(lm, lbl, selectedCustomIdx == i, "bp_cp_slot_" .. tostring(slotN))
                     end
+                    uiCustom:addChildToggle(lm, "Delete Mode", STATE.cp_del_mode == true, "bp_cp_del_mode")
                 end
                 if uiCustom.addChildButton then
-                    uiCustom:addChildButton(lm, "Use Selected Pack", "bp_btn_cp_use")
-                    uiCustom:addChildButton(lm, "Delete Selected Pack", "bp_btn_cp_del")
+                    uiCustom:addChildButton(lm, "Apply Use / Delete", "bp_btn_cp_apply")
+                    if cPages > 1 then
+                        uiCustom:addChildButton(lm, "< Prev 5", "bp_btn_cp_prev")
+                        uiCustom:addChildButton(lm, "Next 5 >", "bp_btn_cp_next")
+                    end
                     uiCustom:addChildButton(lm, "View Live List", "bp_btn_pick_custom_popup")
                 end
             end
@@ -2212,6 +2231,7 @@ local function initBuyPackNativeUI()
 
     local function applySearchQuery(newQuery, notifyIfMultiple)
         CFG.shop_search = trimStr(newQuery)
+        packPage = 1
         STATE.last_seen_search_gl = readGLRawString("bp_shop_search")
         local found = buildFilteredPackList(CFG.shop_search)
         local qL = CFG.shop_search:lower()
@@ -2220,6 +2240,7 @@ local function initBuyPackNativeUI()
         elseif notifyIfMultiple then
             notifyUser(string.format("Ditemukan %d pack untuk '%s'!", #found, CFG.shop_search))
         end
+        rebuildBuyAndCustomTabs()
     end
 
     local function resolveLatestSearchQuery()
@@ -2302,6 +2323,7 @@ local function initBuyPackNativeUI()
         end
 
         selectedCustomIdx = nil
+        customPage = 1
         applySelectedPack(newEntry)
         rebuildBuyAndCustomTabs()
 
@@ -2334,38 +2356,61 @@ local function initBuyPackNativeUI()
                 stopBuyPack()
                 _BP.showWarningPopup("Bot Dihentikan", "Auto Buy Pack dihentikan.\nTotal dibeli: " .. tostring(STATE.packs_bought) .. " pack.", "bp_stop_pop")
             end
-        elseif name:sub(1, 6) == "bp_dp_" then
-            local idx = tonumber(name:sub(7))
-            if idx and PACK_CATALOG[idx] then
-                applySelectedPack(PACK_CATALOG[idx])
-            end
-        elseif name:sub(1, 11) == "bp_cp_pick_" then
-            local idx = tonumber(name:sub(12))
+        elseif name:sub(1, 11) == "bp_dp_slot_" then
+            local slotN = tonumber(name:sub(12))
             local wantOn = (value == true or value == 1 or value == "true" or value == "1")
-            if idx and CUSTOM_PACKS[idx] then
+            if wantOn and slotN and visiblePackMap[slotN] then
+                applySelectedPack(visiblePackMap[slotN])
+                rebuildBuyAndCustomTabs()
+            end
+        elseif name == "bp_filter_custom" then
+            filterCustomOnly = (value == true or value == 1 or value == "true" or value == "1")
+            packPage = 1
+            rebuildBuyAndCustomTabs()
+        elseif name == "bp_btn_page_prev" then
+            packPage = math.max(1, packPage - 1)
+            rebuildBuyAndCustomTabs()
+            notifyUser("Halaman Pack: " .. tostring(packPage))
+        elseif name == "bp_btn_page_next" then
+            local _, _, _, totalPages = getActiveCatalogSlice()
+            packPage = math.min(totalPages, packPage + 1)
+            rebuildBuyAndCustomTabs()
+            notifyUser(string.format("Halaman Pack: %d/%d", packPage, totalPages))
+        elseif name:sub(1, 11) == "bp_cp_slot_" then
+            local slotN = tonumber(name:sub(12))
+            local wantOn = (value == true or value == 1 or value == "true" or value == "1")
+            local realIdx = slotN and visibleCustomMap[slotN]
+            if realIdx and CUSTOM_PACKS[realIdx] then
                 if wantOn then
-                    selectedCustomIdx = idx
-                    notifyUser("Dipilih: " .. tostring(CUSTOM_PACKS[idx].title))
-                elseif selectedCustomIdx == idx then
+                    selectedCustomIdx = realIdx
+                    notifyUser("Dipilih: " .. tostring(CUSTOM_PACKS[realIdx].title))
+                elseif selectedCustomIdx == realIdx then
                     selectedCustomIdx = nil
                 end
             end
-        elseif name == "bp_btn_cp_use" then
+        elseif name == "bp_cp_del_mode" then
+            STATE.cp_del_mode = (value == true or value == 1 or value == "true" or value == "1")
+        elseif name == "bp_btn_cp_prev" then
+            customPage = math.max(1, customPage - 1)
+            rebuildBuyAndCustomTabs()
+        elseif name == "bp_btn_cp_next" then
+            local cPages = math.max(1, math.ceil(#(CUSTOM_PACKS or {}) / 5))
+            customPage = math.min(cPages, customPage + 1)
+            rebuildBuyAndCustomTabs()
+        elseif name == "bp_btn_cp_apply" then
             if not selectedCustomIdx or not CUSTOM_PACKS[selectedCustomIdx] then
                 notifyUser("Pilih dulu salah satu pack dari Custom Pack List!")
-            else
-                applySelectedPack(CUSTOM_PACKS[selectedCustomIdx])
-            end
-        elseif name == "bp_btn_cp_del" then
-            if not selectedCustomIdx or not CUSTOM_PACKS[selectedCustomIdx] then
-                notifyUser("Pilih dulu pack yang ingin dihapus!")
-            else
+            elseif STATE.cp_del_mode then
                 local rem = table.remove(CUSTOM_PACKS, selectedCustomIdx)
                 selectedCustomIdx = nil
+                STATE.cp_del_mode = false
                 saveCustomPacksToLocal()
                 reloadAllPackSources(false)
                 rebuildBuyAndCustomTabs()
                 notifyUser("Custom Pack dihapus: " .. tostring(rem and rem.title or ""))
+            else
+                applySelectedPack(CUSTOM_PACKS[selectedCustomIdx])
+                rebuildBuyAndCustomTabs()
             end
         elseif name == "bp_shop_search" then
             applySearchQuery(value, false)
@@ -2375,17 +2420,7 @@ local function initBuyPackNativeUI()
         elseif name == "bp_btn_open_search_popup" then
             ensureHooks()
             CFG.shop_search = trimStr(resolveLatestSearchQuery())
-            openPackPickerDialog(CFG.shop_search, 1)
-        elseif name == "bp_btn_sync_github" then
-            runInCoroutineSafe(function()
-                setStatus("Sync GitHub", "Mengunduh daftar pack terbaru dari GitHub...")
-                local tot, cust, src = reloadAllPackSources(true)
-                STATE.pack_source_label = src
-                rebuildBuyAndCustomTabs()
-                local msg = string.format("Sync selesai (%s): %d pack + %d custom lokal!", src, tot, cust)
-                setStatus("SIAP", msg)
-                notifyUser(msg)
-            end)
+            openPackPickerDialog(CFG.shop_search, packPage)
         elseif name == "bp_btn_view_status" then
             local gemStr = "-"
             if getGems then
