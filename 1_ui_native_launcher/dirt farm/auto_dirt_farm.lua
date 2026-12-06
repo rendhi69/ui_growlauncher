@@ -1,10 +1,3 @@
----@diagnostic disable: undefined-global, lowercase-global
--- ============================================================================
--- AUTO DIRT FARM BY BOREN STORE - GROWLAUNCHER
--- Terintegrasi Penuh ke Menu Native Growlauncher (Kategori: "Boren Store")
--- ============================================================================
-
--- 1. SAFE PREFERENCES, LOCAL FILE PERSISTENCE & JSON INITIALIZATION
 local ok_pref, PreferencesMod = pcall(require, "Preferences")
 if not (ok_pref and PreferencesMod) then
     ok_pref, PreferencesMod = pcall(require, "preferences")
@@ -27,27 +20,27 @@ if ok_pref and PreferencesMod and PreferencesMod.new then
     end
 end
 
--- DUAL-LAYER PERSISTENCE: Memori Cache + File Lokal (boren_df_config.txt)
+-- DUAL-LAYER PERSISTENCE: Memori Cache + File Lokal (.txt)
 local localConfigStore = {}
 
-local function getConfigFilePaths()
+local function getNamedFilePaths(fileName)
     local paths = {}
-    -- 1. Folder Download Android (Paten untuk GrowLauncher di Android HP)
-    table.insert(paths, "/storage/emulated/0/Download/boren_df_config.txt")
-    -- 2. Folder Script GrowLauncher di Android
-    table.insert(paths, "/storage/emulated/0/Android/media/launcher.powerkuy.growlauncher/ScriptLua/boren_df_config.txt")
-    table.insert(paths, "/storage/emulated/0/Android/data/launcher.powerkuy.growlauncher/files/ScriptLua/boren_df_config.txt")
-    -- 3. Folder Downloads di Windows PC
+    table.insert(paths, "/storage/emulated/0/Download/" .. fileName)
+    table.insert(paths, "/storage/emulated/0/Android/media/launcher.powerkuy.growlauncher/ScriptLua/" .. fileName)
+    table.insert(paths, "/storage/emulated/0/Android/data/launcher.powerkuy.growlauncher/files/ScriptLua/" .. fileName)
     if os and os.getenv then
         local userProfile = os.getenv("USERPROFILE")
         if userProfile and userProfile ~= "" then
-            local winDl = userProfile:gsub("\\", "/") .. "/Downloads/boren_df_config.txt"
-            table.insert(paths, winDl)
+            table.insert(paths, userProfile:gsub("\\", "/") .. "/Downloads/" .. fileName)
         end
     end
-    -- 4. Path Relatif direktori aktif
-    table.insert(paths, "boren_df_config.txt")
+    table.insert(paths, fileName)
     return paths
+end
+
+local function getConfigFilePaths()
+    return getNamedFilePaths("boren_df_config.txt")
+end
 end
 
 local function readRawConfigFile(fpath)
@@ -115,6 +108,23 @@ local function saveLocalStoreToDisk()
     if writeToLocal then
         pcall(writeToLocal, "boren_df_config.txt", outStr)
     end
+end
+
+local function writeNamedTxtHard(fileName, content)
+    for _, p in ipairs(getNamedFilePaths(fileName)) do
+        pcall(writeRawConfigFile, p, content)
+    end
+    if writeToLocal then
+        pcall(writeToLocal, fileName, content)
+    end
+end
+
+local function readNamedTxtHard(fileName)
+    for _, p in ipairs(getNamedFilePaths(fileName)) do
+        local raw = readRawConfigFile(p)
+        if raw and raw ~= "" then return raw end
+    end
+    return nil
 end
 
 local function loadPref(key, default)
@@ -220,8 +230,11 @@ local function savePrefs(cfg_table)
 
     if saved and saved.save then pcall(saved.save, saved) end
 
-    -- Tulis ke file disk
+    -- Tulis ke file disk & hard-save daftar ke .txt terpisah
     saveLocalStoreToDisk()
+    writeNamedTxtHard("boren_df_worlds.txt", wStr:gsub(";", "\n"))
+    writeNamedTxtHard("boren_df_tools.txt", tStr:gsub(";", "\n"))
+    writeNamedTxtHard("boren_df_seeds.txt", sStr:gsub(";", "\n"))
 end
 
 -- Pure Lua JSON string escaper & encoder (fallback if json module is unavailable)
@@ -369,10 +382,37 @@ local KNOWN_BLOCKER_IDS = {
 }
 
 local OTHER_LOCKS = {
-    [202] = true, [204] = true, [206] = true, [242] = true,
-    [1796] = true, [2950] = true, [4994] = true, [5814] = true,
-    [7188] = true, [10410] = true
+    [202] = true,   -- Small Lock
+    [204] = true,   -- Big Lock
+    [206] = true,   -- Huge Lock
+    [242] = true,   -- World Lock
+    [1796] = true,  -- Diamond Lock
+    [2408] = true,  -- Builder's Lock
+    [2950] = true,  -- Emerald Lock
+    [4428] = true,  -- Ruby Lock
+    [4802] = true,  -- Bunny Lock
+    [4994] = true,  -- My First World Lock
+    [5814] = true,  -- Royal Lock
+    [5980] = true,  -- Harmonic Lock
+    [7188] = true,  -- Blue Gem Lock
+    [9640] = true,  -- Black Gem Lock
+    [10410] = true, -- Master Lock
+    [11550] = true, -- Guild Lock
 }
+
+local function isAnyLockItemID(fg)
+    fg = tonumber(fg) or 0
+    if fg <= 0 then return false end
+    if OTHER_LOCKS[fg] then return true end
+    local name = resolveItemName(fg)
+    if type(name) == "string" and name ~= "" then
+        local lower = name:lower()
+        if lower:match("%f[%a]lock%f[%A]") then
+            return true
+        end
+    end
+    return false
+end
 
 local function resolveItemName(id)
     id = tonumber(id) or 0
@@ -455,6 +495,9 @@ end
 local function parseSavedWorldList()
     local list = {}
     local rawStr = loadPref("world_list_str", "")
+    if type(rawStr) ~= "string" or rawStr == "" then
+        rawStr = readNamedTxtHard("boren_df_worlds.txt") or ""
+    end
     if type(rawStr) == "string" and rawStr ~= "" then
         for token in rawStr:gmatch("[^;\r\n]+") do
             local entry = parseWorldEntryToken(token, "")
@@ -469,6 +512,13 @@ end
 local function parseSavedStorageList(prefKey, fallbackWorld, fallbackDoor)
     local list = {}
     local rawStr = loadPref(prefKey, "")
+    if type(rawStr) ~= "string" or rawStr == "" then
+        if prefKey == "storage_tool_list_str" then
+            rawStr = readNamedTxtHard("boren_df_tools.txt") or ""
+        elseif prefKey == "storage_seed_list_str" then
+            rawStr = readNamedTxtHard("boren_df_seeds.txt") or ""
+        end
+    end
     if type(rawStr) == "string" and rawStr ~= "" then
         for token in rawStr:gmatch("[^;\r\n]+") do
             local clean = token:gsub("^%s+", ""):gsub("%s+$", "")
@@ -1609,11 +1659,18 @@ local function isTileSafeToStand(tx, ty)
     if tx < 0 or tx > 99 or ty < 0 or ty > 53 then
         return false
     end
+    -- Jangan pernah berdiri tepat di atas Door ID (0,0) agar tidak nyangkut / memicu warp portal
+    if CFG.use_id_door and tx == 0 and ty == 0 then
+        return false
+    end
     local ok, t = pcall(getTile, tx, ty)
     if not ok or not t then return false end
 
     local fg = t.fg or 0
     if fg == ITEM.LAVA then
+        return false
+    end
+    if isAnyLockItemID(fg) or fg == ITEM.JAMMER or fg == ITEM.BEDROCK or fg == ITEM.DIRT or fg == ITEM.ROCK then
         return false
     end
     if fg ~= 0
@@ -1633,9 +1690,13 @@ local function isTileSafeToStand(tx, ty)
        and fg ~= ITEM.CAVE_SEED
        and fg ~= ITEM.LAVA_SEED
        and fg ~= ITEM.ROCK_SEED then
-        if t.collidable or fg == ITEM.DIRT or fg == ITEM.ROCK or fg == ITEM.BEDROCK or OTHER_LOCKS[fg] or fg == ITEM.JAMMER then
+        if t.collidable then
             return false
         end
+    end
+    -- Hindari Door ID / Blocker Door yang dalam kondisi terkunci/collidable
+    if (fg == CFG.id_door_itemid or fg == CFG.blocker_door_itemid) and t.collidable then
+        return false
     end
 
     if CFG.use_anti_lava and ty < 53 then
@@ -1651,6 +1712,9 @@ end
 local function moveSafeTo(tx, ty)
     tx = math.max(0, math.min(99, tx))
     ty = math.max(0, math.min(53, ty))
+    if CFG.use_id_door and tx == 0 and ty == 0 then
+        tx = 1
+    end
     local px, py = getPlayerTilePos()
     if px == tx and py == ty then
         return true
@@ -1675,6 +1739,8 @@ local function moveSafeTo(tx, ty)
     end
 
     local stuck = 0
+    local hops = 0
+    local maxHops = 50
     while STATE.running do
         local curX, curY = getPlayerTilePos()
         if not curX or not curY then
@@ -1700,37 +1766,39 @@ local function moveSafeTo(tx, ty)
             end
 
             local stepDist = math.max(math.abs(curX - stepX), math.abs(curY - stepY))
-            local walkDelay = math.max(50, tonumber(CFG.delay_walk) or 160)
+            local walkDelay = math.max(110, tonumber(CFG.delay_walk) or 160)
             -- TELEPORT per hop dengan jeda SEBELUM teleport mengikuti slider "Delay Jalan" (jitter 20%)
-            safeSleep(math.floor(walkDelay * (0.8 + math.random() * 0.4)))
+            safeSleep(math.floor(walkDelay * (0.85 + math.random() * 0.35)))
             if not STATE.running then break end
             pcall(pFn, stepX, stepY)
             -- Tunggu pergerakan segmen hop dengan polling ramah CPU
             local waited = 0
-            local maxWait = math.max(120, math.min(1500, stepDist * 60))
+            local maxWait = math.max(140, math.min(1500, stepDist * 70))
             while waited < maxWait and STATE.running do
                 local nx, ny = getPlayerTilePos()
                 if nx and ny and math.abs(nx - stepX) <= 1 and math.abs(ny - stepY) <= 1 then
                     break
                 end
-                safeSleep(25)
-                waited = waited + 25
+                safeSleep(30)
+                waited = waited + 30
             end
 
             local npx, npy = getPlayerTilePos()
-            if npx == tx and npy == ty then safeSleep(math.floor(walkDelay * 0.8)); return true end
+            if npx == tx and npy == ty then safeSleep(math.floor(walkDelay * 0.85)); return true end
             if npx == curX and npy == curY then
                 stuck = stuck + 1 -- tidak bergerak: coba langsung ke target, lalu menyerah
-                if direct and stuck >= 2 then break end
+                if stuck >= 3 or (direct and stuck >= 2) then break end
             else
                 stuck = 0
                 if direct and npx and npy and math.abs(npx - tx) <= 1 and math.abs(npy - ty) <= 1 then
-                    safeSleep(math.floor(walkDelay * 0.8))
+                    safeSleep(math.floor(walkDelay * 0.85))
                     break
                 end
             end
-            -- Jeda SETELAH tiap teleport mengikuti slider "Delay Jalan" (walkDelay * 1.5, jitter 20%)
-            safeSleep(math.floor(walkDelay * 1.5 * (0.8 + math.random() * 0.4)))
+            hops = hops + 1
+            if hops >= maxHops then break end
+            -- Jeda SETELAH tiap teleport agar tidak memicu avoid bannable
+            safeSleep(math.floor(walkDelay * 1.5 * (0.85 + math.random() * 0.35)))
         end
     end
 
@@ -4310,6 +4378,15 @@ local function ensureToolsFromStorage(existingSec, returnWorld, returnDoor)
     if CFG.use_blocker_door and not (existingSec and existingSec.has_left_blocker) then
         addNeed(CFG.blocker_door_itemid, 1, "Penghalang Kiri")
     end
+    if CFG.use_platform and (CFG.plat_left or CFG.plat_right) then
+        local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
+        local sideCount = (CFG.plat_left and 1 or 0) + (CFG.plat_right and 1 or 0)
+        local perSide = CFG.build_upper and 26 or 15
+        local reqPlat = sideCount * perSide
+        if getInvCount(platID) < reqPlat then
+            addNeed(platID, reqPlat, "Platform")
+        end
+    end
 
     local function collectMissingText()
         local missingParts = {}
@@ -4572,19 +4649,33 @@ local function generateRandomWorldName(length, useNumbers)
 end
 
 local function isCurrentWorldUsableForRandom()
-    local ok, tiles = pcall(getTiles)
-    if not ok or not tiles then
+    local tiles = nil
+    for retryTile = 1, 4 do
+        local ok, resTiles = pcall(getTiles)
+        if ok and type(resTiles) == "table" and next(resTiles) ~= nil then
+            tiles = resTiles
+            break
+        end
+        safeSleep(250)
+    end
+    if not tiles then
         local dx, dy = findMainDoor()
         if not dx or not dy then
             return false, "Tile belum termuat"
         end
+        return false, "Data tile world kosong"
     end
 
-    if tiles then
-        for _, t in pairs(tiles) do
-            if t and OTHER_LOCKS[t.fg] then
-                return false, "Sudah ada Lock (" .. resolveItemName(t.fg) .. ")"
-            end
+    if isWorldLocked then
+        local okWL, locked = pcall(isWorldLocked)
+        if okWL and locked then
+            return false, "World sudah terkunci"
+        end
+    end
+
+    for _, t in pairs(tiles) do
+        if t and isAnyLockItemID(t.fg) then
+            return false, "Sudah ada Lock (" .. resolveItemName(t.fg) .. ")"
         end
     end
 
@@ -6191,6 +6282,63 @@ local function placePlatformBatch3(rowY, standX, standY, missingXs)
     return (#pending == 0), #pending
 end
 
+-- Hitung & pasang Platform pinggir (x = 1 dan/atau x = 98) di jalur naik-turun lantai DF
+local function countMissingSidePlatforms(doorX, doorY)
+    if not CFG.use_platform or not (CFG.plat_left or CFG.plat_right) then return 0 end
+    local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
+    local edgeCols = {}
+    if CFG.plat_left then table.insert(edgeCols, 1) end
+    if CFG.plat_right then table.insert(edgeCols, 98) end
+    local minEvenY = CFG.build_upper and 2 or 24
+    local missing = 0
+    for _, ex in ipairs(edgeCols) do
+        for y = minEvenY, 52, 2 do
+            if not isInSecurityMoat(ex, y, doorX, doorY) then
+                local okT, t = pcall(getTile, ex, y)
+                if okT and t and t.fg ~= platID then
+                    missing = missing + 1
+                end
+            end
+        end
+    end
+    return missing
+end
+
+local function placeSidePlatforms(doorX, doorY)
+    if not (CFG.use_platform and (CFG.plat_left or CFG.plat_right)) then
+        return true
+    end
+    local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
+    local edgeCols = {}
+    if CFG.plat_left then table.insert(edgeCols, 1) end
+    if CFG.plat_right then table.insert(edgeCols, 98) end
+
+    for _, ex in ipairs(edgeCols) do
+        if getInvCount(platID) <= 0 then
+            addLog(string.format("Stok Platform (%s) habis di BP, skip sisa pemasangan pinggir.", resolveItemName(platID)))
+            break
+        end
+        setStatus("Pasang Platform Pinggir", string.format("Memasang %s di kolom x = %d", resolveItemName(platID), ex))
+        for y = 2, 52, 2 do
+            if not waitIfPaused() then return false end
+            if getInvCount(platID) <= 0 then break end
+            if (CFG.build_upper or y >= 24) and (not isInSecurityMoat(ex, y, doorX, doorY)) then
+                local okT, t = pcall(getTile, ex, y)
+                if okT and t and t.fg ~= platID then
+                    if t.fg ~= 0 and isTileClearableByBot(t) then
+                        breakTileCompletely(ex, y, true, false, (ex == 1) and 1 or -1)
+                    end
+                    local okNow, tNow = pcall(getTile, ex, y)
+                    if okNow and tNow and tNow.fg == 0 then
+                        placeTileAt(ex, y, platID, false, (ex == 1) and 1 or -1)
+                    end
+                end
+            end
+        end
+    end
+    return true
+end
+
 -- Stage D: Susun Platform Dirt Atas (y = 22..2), Perbaiki Bawah (y = 24..52), Put 3 Tile dari Atas/Bawah & Validasi Ulang
 local function buildUpperPlatforms(worldName, activeDoorID, doorX, doorY)
     local rowsToBuild = {}
@@ -6307,35 +6455,8 @@ local function buildUpperPlatforms(worldName, activeDoorID, doorX, doorY)
     end
 
     -- Poin 6: Pasang Platform di jalur naik-turun pinggir (x = 1 dan/atau x = 98) di setiap lantai DF
-    if CFG.use_platform and (CFG.plat_left or CFG.plat_right) then
-        local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
-        local edgeCols = {}
-        if CFG.plat_left then table.insert(edgeCols, 1) end
-        if CFG.plat_right then table.insert(edgeCols, 98) end
-
-        for _, ex in ipairs(edgeCols) do
-            if getInvCount(platID) <= 0 then
-                addLog(string.format("Stok Platform (%s) habis di BP, skip sisa pemasangan pinggir.", resolveItemName(platID)))
-                break
-            end
-            setStatus("Pasang Platform Pinggir", string.format("Memasang %s di kolom x = %d", resolveItemName(platID), ex))
-            for y = 2, 52, 2 do
-                if not waitIfPaused() then return false end
-                if getInvCount(platID) <= 0 then break end
-                if (CFG.build_upper or y >= 24) and (not isInSecurityMoat(ex, y, doorX, doorY)) then
-                    local okT, t = pcall(getTile, ex, y)
-                    if okT and t and t.fg ~= platID then
-                        if t.fg ~= 0 and isTileClearableByBot(t) then
-                            breakTileCompletely(ex, y, true, false, (ex == 1) and 1 or -1)
-                        end
-                        local okNow, tNow = pcall(getTile, ex, y)
-                        if okNow and tNow and tNow.fg == 0 then
-                            placeTileAt(ex, y, platID, false, (ex == 1) and 1 or -1)
-                        end
-                    end
-                end
-            end
-        end
+    if not placeSidePlatforms(doorX, doorY) then
+        return false
     end
 
     -- Bersihkan sisa pohon panen terakhir di row 23 jika ada yg sudah matang
@@ -6466,6 +6587,10 @@ local function inspectFullDFLayout(doorX, doorY)
     breakLeft = breakLeft + #obsList
 
     local platHoles = countMissingDirtPlatforms(doorX, doorY)
+    local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
+    if CFG.use_platform and getInvCount(platID) > 0 then
+        platHoles = platHoles + countMissingSidePlatforms(doorX, doorY)
+    end
     return breakLeft, platHoles
 end
 
@@ -6508,9 +6633,13 @@ local function isDFWorldCompleted(doorX, doorY)
         end
     end
 
-    -- 4. Validasi Platform Genap (y = 24..52 step 2): pastikan 0 platform bolong
+    -- 4. Validasi Platform Genap (y = 24..52 step 2) & Side Platform (x = 1 / 98)
     local holes = countMissingDirtPlatforms(doorX, doorY)
     if holes > 0 then
+        return false
+    end
+    local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
+    if CFG.use_platform and getInvCount(platID) > 0 and countMissingSidePlatforms(doorX, doorY) > 0 then
         return false
     end
 
@@ -6832,238 +6961,315 @@ refreshNativeDisplayLists = function()
     updateLogDisplayList()
 end
 
--- Helper UI Builder: memakai UserInterface.new() bawaan Growlauncher agar skema JSON 100% sesuai APK
+local UI_EDIT_STATE = {
+    wl_idx = nil, wl_world = "", wl_door = "", wl_del = false,
+    tl_idx = nil, tl_world = "", tl_door = "", tl_del = false,
+    sl_idx = nil, sl_world = "", sl_door = "", sl_del = false,
+}
+
+local function formatLiveListBody(items, emptyText, withStatus)
+    if type(items) ~= "table" or #items == 0 then
+        return emptyText
+    end
+    local lines = {}
+    for i, entry in ipairs(items) do
+        local doorStr = (entry.door and entry.door ~= "") and (" (Door: " .. tostring(entry.door) .. ")") or ""
+        if withStatus then
+            local st = (entry.done or entry.status == "DONE") and "DONE" or (entry.status or "ANTRI")
+            table.insert(lines, string.format("%d. %s%s [%s]", i, tostring(entry.name), doorStr, st))
+        else
+            table.insert(lines, string.format("%d. %s%s", i, tostring(entry.name), doorStr))
+        end
+    end
+    return table.concat(lines, "\n")
+end
+
 local function createNativeUI(subName, iconName)
-    if UserInterface and UserInterface.new then
-        return UserInterface.new(subName, iconName)
-    end
-    local ui = { sub_name = subName, icon = iconName, menu = {} }
-    function ui:addLabelApp(text, icon)
-        table.insert(self.menu, { type = "labelapp", text = text, icon = icon or "" })
-        return self
-    end
-    function ui:addLabel(text)
-        table.insert(self.menu, { type = "label", text = text })
-        return self
-    end
-    function ui:addDivider()
-        table.insert(self.menu, { type = "divider" })
-        return self
-    end
-    function ui:addToggle(text, default, alias, autosave)
-        table.insert(self.menu, { type = "toggle", text = text, default = default == true, alias = alias, autosave = autosave == true })
-        return self
-    end
-    function ui:addToggleButton(text, default, alias)
-        table.insert(self.menu, { type = "toggle_button", text = text, default = default == true, alias = alias })
-        return self
-    end
-    function ui:addButton(text, alias)
-        table.insert(self.menu, { type = "button", text = text, alias = alias })
-        return self
-    end
-    function ui:addInputString(text, default, label, placeholder, icon, alias)
-        table.insert(self.menu, { type = "input_string", text = text, default = default or "", label = label or "Text", placeholder = placeholder or "", icon = icon or "", alias = alias })
-        return self
-    end
-    function ui:addInputInt(text, default, label, placeholder, icon, alias)
-        table.insert(self.menu, { type = "input_int", text = text, default = tostring(default or "0"), label = label or "Value", placeholder = placeholder or "0", icon = icon or "", alias = alias })
-        return self
-    end
-    function ui:addSlider(text, minVal, maxVal, defaultVal, stepVal, useDot, alias)
-        table.insert(self.menu, { type = "slider", text = text, min = minVal, max = maxVal, default = defaultVal, step = stepVal, use_dot = useDot == true, alias = alias })
-        return self
-    end
-    function ui:addTooltip(text, supportText, icon, background)
-        table.insert(self.menu, { type = "tooltip", text = text, support_text = supportText or "", icon = icon or "Info", background = background == true })
-        return self
-    end
-    function ui:addItemPicker(text, item, default, alias)
-        table.insert(self.menu, { type = "item_picker", text = text, item = item or "Blank", default = tostring(default or "0"), alias = alias })
-        return self
-    end
-    function ui:addDisplayList(text, default, alias)
-        table.insert(self.menu, { type = "display_list", text = text, default = default or "Default", alias = alias })
-        return self
-    end
-    function ui:addExpandableToggle(text, default, alias, alwaysExpand, background)
-        local obj = {
-            type = "expandable_toggle",
-            text = text,
-            default = default == true,
-            alias = alias,
-            always_expand = alwaysExpand == true,
-            background = background == true,
-            list_child = {},
-        }
-        table.insert(self.menu, obj)
-        return obj
-    end
-    function ui:addChildButton(parentList, text, alias)
-        if type(parentList) == "table" then
-            table.insert(parentList, { type = "button", text = text, alias = alias })
+    local ui = (UserInterface and UserInterface.new) and UserInterface.new(subName, iconName) or { sub_name = subName, icon = iconName, menu = {} }
+    if not ui.addLabelApp then function ui:addLabelApp(text, icon) table.insert(self.menu, { type = "labelapp", text = text, icon = icon or "" }); return self end end
+    if not ui.addLabel then function ui:addLabel(text) table.insert(self.menu, { type = "label", text = text }); return self end end
+    if not ui.addDivider then function ui:addDivider() table.insert(self.menu, { type = "divider" }); return self end end
+    if not ui.addToggle then function ui:addToggle(text, default, alias, autosave) table.insert(self.menu, { type = "toggle", text = text, default = default == true, alias = alias, autosave = autosave == true }); return self end end
+    if not ui.addToggleButton then function ui:addToggleButton(text, default, alias) table.insert(self.menu, { type = "toggle_button", text = text, default = default == true, alias = alias }); return self end end
+    if not ui.addButton then function ui:addButton(text, alias) table.insert(self.menu, { type = "button", text = text, alias = alias }); return self end end
+    if not ui.addInputString then function ui:addInputString(text, default, label, placeholder, icon, alias) table.insert(self.menu, { type = "input_string", text = text, default = default or "", label = label or "Text", placeholder = placeholder or "", icon = icon or "", alias = alias }); return self end end
+    if not ui.addInputInt then function ui:addInputInt(text, default, label, placeholder, icon, alias) table.insert(self.menu, { type = "input_int", text = text, default = tostring(default or "0"), label = label or "Value", placeholder = placeholder or "0", icon = icon or "", alias = alias }); return self end end
+    if not ui.addSlider then function ui:addSlider(text, minVal, maxVal, defaultVal, stepVal, useDot, alias) table.insert(self.menu, { type = "slider", text = text, min = minVal, max = maxVal, default = defaultVal, step = stepVal, use_dot = useDot == true, alias = alias }); return self end end
+    if not ui.addTooltip then function ui:addTooltip(text, supportText, icon, background) table.insert(self.menu, { type = "tooltip", text = text, support_text = supportText or "", icon = icon or "Info", background = background == true }); return self end end
+    if not ui.addItemPicker then function ui:addItemPicker(text, item, default, alias) table.insert(self.menu, { type = "item_picker", text = text, item = item or "Blank", default = tostring(default or "0"), alias = alias }); return self end end
+    if not ui.addDisplayList then function ui:addDisplayList(text, default, alias) table.insert(self.menu, { type = "display_list", text = text, default = default or "Default", alias = alias }); return self end end
+    if not ui.addExpandableToggle then
+        function ui:addExpandableToggle(text, default, alias, alwaysExpand, background)
+            local obj = { type = "expandable_toggle", text = text, default = default == true, alias = alias, always_expand = alwaysExpand == true, background = background == true, list_child = {} }
+            table.insert(self.menu, obj)
+            return obj
         end
-        return self
     end
-    function ui:addChildToggle(parentList, text, default, alias, autosave, background)
-        if type(parentList) == "table" then
-            table.insert(parentList, { type = "toggle", text = text, default = default == true, alias = alias, autosave = autosave == true, background = background == true })
-        end
-        return self
-    end
-    function ui:generateJSON()
-        return jsonEncode({ sub_name = self.sub_name, icon = self.icon, menu = self.menu })
-    end
+    if not ui.addChildButton then function ui:addChildButton(parentList, text, alias) if type(parentList) == "table" then table.insert(parentList, { type = "button", text = text, alias = alias }) end; return self end end
+    if not ui.addChildToggle then function ui:addChildToggle(parentList, text, default, alias, autosave, background) if type(parentList) == "table" then table.insert(parentList, { type = "toggle", text = text, default = default == true, alias = alias, autosave = autosave == true, background = background == true }) end; return self end end
+    if not ui.addDialog then function ui:addDialog(text, supportText, menuItems) local d = { type = "dialog", text = text, support_text = supportText or "", menu = menuItems or {} }; table.insert(self.menu, d); return d end end
+    if not ui.addChildLabel then function ui:addChildLabel(parentMenu, text) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "label", text = text }) end; return self end end
+    if not ui.addChildDivider then function ui:addChildDivider(parentMenu) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "divider" }) end; return self end end
+    if not ui.addChildInputString then function ui:addChildInputString(parentMenu, text, default, label, placeholder, icon, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "input_string", text = text, default = default or "", label = label or "Text", placeholder = placeholder or "", icon = icon or "", alias = alias }) end; return self end end
+    if not ui.addChildInputInt then function ui:addChildInputInt(parentMenu, text, default, label, placeholder, icon, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "input_int", text = text, default = tostring(default or "0"), label = label or "Value", placeholder = placeholder or "0", icon = icon or "", alias = alias }) end; return self end end
+    if not ui.addChildSlider then function ui:addChildSlider(parentMenu, text, minVal, maxVal, defaultVal, stepVal, useDot, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "slider", text = text, min = minVal, max = maxVal, default = defaultVal, step = stepVal, use_dot = useDot == true, alias = alias }) end; return self end end
+    if not ui.addChildTooltip then function ui:addChildTooltip(parentMenu, text, supportText, icon, background) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "tooltip", text = text, support_text = supportText or "", icon = icon or "Info", background = background == true }) end; return self end end
+    if not ui.addChildItemPicker then function ui:addChildItemPicker(parentMenu, text, item, default, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "item_picker", text = text, item = item or "Blank", default = tostring(default or "0"), alias = alias }) end; return self end end
+    if not ui.addChildDisplayList then function ui:addChildDisplayList(parentMenu, text, default, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "display_list", text = text, default = default or "Default", alias = alias }) end; return self end end
+    if not ui.generateJSON then function ui:generateJSON() return jsonEncode({ sub_name = self.sub_name, icon = self.icon, menu = self.menu }) end end
     return ui
 end
 
+local rebuildWorldTabUI
+local rebuildStorageTabUI
+local registerSingleAlias
 
-
-
-local function registerNativeBorenStoreUI()
-    -- Native UI GL aktif permanen di folder native_ui_gl
-    if not addCategory or not addIntoModule then return end
-
-    -- Tab 1: Start & Worlds
+local function buildWorldTabJSON()
     local uiWorld = createNativeUI("1. Worlds", "PlayArrow")
     uiWorld:addLabelApp("Boren Dirt Farm", "Storefront")
-    if uiWorld.addExpandableToggle and uiWorld.addChildButton and uiWorld.addChildToggle then
-        local runCard = uiWorld:addExpandableToggle("Start / Stop", false, "df_run_power", false, true)
-        uiWorld:addChildButton(runCard.list_child, "Stop Bot", "df_btn_stop_df")
-        uiWorld:addChildToggle(runCard.list_child, "Pause Bot", false, "df_pause_toggle")
+    if uiWorld.addExpandableToggle and uiWorld.addChildToggle then
+        local runCard = uiWorld:addExpandableToggle("Start / Stop", STATE.running, "df_run_power", false, true)
+        uiWorld:addChildToggle(runCard.list_child, "Pause Bot", STATE.paused, "df_pause_toggle")
     else
-        uiWorld:addToggleButton("Start / Stop", false, "df_run_power")
-        uiWorld:addButton("Stop Bot", "df_btn_stop_df")
-        uiWorld:addToggle("Pause Bot", false, "df_pause_toggle", false)
+        uiWorld:addToggleButton("Start / Stop", STATE.running, "df_run_power")
+        uiWorld:addToggle("Pause Bot", STATE.paused, "df_pause_toggle", false)
     end
-    uiWorld:addDisplayList("Bot Status", "Default", "df_power_status_list")
-    uiWorld:addDivider()
-    uiWorld:addInputString("Target World", CFG.manual_world_text, "World", "WORLD1", "Public", "df_manual_world_input")
-    uiWorld:addInputString("Door ID", CFG.manual_door_text, "Door ID", "Optional", "DoorFront", "df_manual_door_input")
-    uiWorld:addButton("+ Add World", "df_btn_add_world")
-    uiWorld:addButton("Use Current World", "df_btn_add_cur_world")
-    uiWorld:addButton("Manage Worlds", "df_btn_view_worlds")
-    uiWorld:addButton("Clear Worlds", "df_btn_clear_worlds")
-    uiWorld:addDivider()
-    uiWorld:addDisplayList("File Status", "Default", "df_file_info_list")
-    uiWorld:addButton("Save to File", "df_btn_save_worlds")
-    uiWorld:addButton("Load from File", "df_btn_load_worlds")
-    uiWorld:addDisplayList("World Queue", "Default", "df_world_display_list")
-    uiWorld:addDivider()
-    uiWorld:addToggle("Find World Mode", CFG.world_mode == "random", "df_world_random", true)
-    uiWorld:addTooltip("Warning", "Mencari world kosong acak otomatis dan mengunci world sesuai pengaturan.", "Error", false)
-    if uiWorld.addInputInt then
-        uiWorld:addInputInt("Target Count", tostring(CFG.random_target_count), "Target", "5", "FormatListNumbered", "df_random_target")
-    else
-        uiWorld:addInputString("Target Count", tostring(CFG.random_target_count), "Target", "5", "FormatListNumbered", "df_random_target")
-    end
-    uiWorld:addSlider("Name Length", 4, 10, CFG.random_length, 1, false, "df_random_len")
-    uiWorld:addToggle("Mix Numbers", CFG.random_use_numbers, "df_random_num", true)
 
-    -- Tab 2: Lock & Door
+    local dlgWorldList = uiWorld:addDialog("World List", "Pilih world dari daftar untuk Edit atau Hapus", {})
+    local wm = dlgWorldList.menu
+    local wTotal = #(CFG.world_list or {})
+    if wTotal == 0 then
+        uiWorld:addChildLabel(wm, "(Daftar world masih kosong)")
+    else
+        for i, entry in ipairs(CFG.world_list) do
+            local st = (entry.done or entry.status == "DONE") and "DONE" or (entry.status or "ANTRI")
+            local dStr = (entry.door and entry.door ~= "") and (" (" .. tostring(entry.door) .. ")") or ""
+            local lbl = string.format("%d. %s%s - %s", i, tostring(entry.name), dStr, st)
+            uiWorld:addChildToggle(wm, lbl, UI_EDIT_STATE.wl_idx == i, "df_wl_pick_" .. tostring(i), false)
+        end
+    end
+    uiWorld:addChildDivider(wm)
+    uiWorld:addChildInputString(wm, "New World", UI_EDIT_STATE.wl_world or "", "World", "NEWWORLD", "Public", "df_wl_edit_world")
+    uiWorld:addChildInputString(wm, "New Door ID", UI_EDIT_STATE.wl_door or "", "Door ID", "Optional", "DoorFront", "df_wl_edit_door")
+    uiWorld:addChildToggle(wm, "Delete Selected", UI_EDIT_STATE.wl_del == true, "df_wl_edit_del", false)
+    uiWorld:addChildButton(wm, "Apply Edit / Delete", "df_btn_wl_apply")
+    uiWorld:addChildButton(wm, "View Live List", "df_btn_wl_live")
+
+    local dlgWorldSetup = uiWorld:addDialog("World Setup", "Tambah world, isi world aktif, atau hapus antrean", {})
+    local ws = dlgWorldSetup.menu
+    uiWorld:addChildInputString(ws, "Target World", CFG.manual_world_text or "", "World", "WORLD1", "Public", "df_manual_world_input")
+    uiWorld:addChildInputString(ws, "Door ID", CFG.manual_door_text or "", "Door ID", "Optional", "DoorFront", "df_manual_door_input")
+    uiWorld:addChildButton(ws, "Use Current World", "df_btn_fill_cur_world")
+    uiWorld:addChildButton(ws, "Clear World Queue", "df_btn_clear_worlds")
+    uiWorld:addChildButton(ws, "+ Add World", "df_btn_add_world")
+
+    local dlgFindWorld = uiWorld:addDialog("Find World", "Cari world kosong acak otomatis", {})
+    local fw = dlgFindWorld.menu
+    uiWorld:addChildToggle(fw, "Find World Mode", CFG.world_mode == "random", "df_world_random", true)
+    uiWorld:addChildTooltip(fw, "Warning", "Jika world acak sudah terkunci (WL/SL/BL/DL/lainnya), bot otomatis skip & cari lagi.", "Error", false)
+    uiWorld:addChildInputInt(fw, "Target Count", tostring(CFG.random_target_count), "Target", "5", "FormatListNumbered", "df_random_target")
+    uiWorld:addChildSlider(fw, "Name Length", 4, 10, CFG.random_length, 1, false, "df_random_len")
+    uiWorld:addChildToggle(fw, "Mix Numbers", CFG.random_use_numbers, "df_random_num", true)
+
+    local dlgBackup = uiWorld:addDialog("File Backup", "Simpan & muat list world dari file .txt", {})
+    local fb = dlgBackup.menu
+    uiWorld:addChildInputString(fb, "File Name", CFG.world_file_name or "boren_df_worlds.txt", "File", "boren_df_worlds.txt", "Description", "df_world_file")
+    uiWorld:addChildButton(fb, "Save to File", "df_btn_save_worlds")
+    uiWorld:addChildButton(fb, "Load from File", "df_btn_load_worlds")
+
+    return uiWorld:generateJSON()
+end
+
+local function buildStorageTabJSON()
+    local uiStorage = createNativeUI("3. Storage", "Inventory")
+    uiStorage:addLabelApp("Storage & Saving", "Inventory")
+
+    local dlgToolSetup = uiStorage:addDialog("Tool Storage Setup", "Tambah & kelola gudang alat", {})
+    local ts = dlgToolSetup.menu
+    uiStorage:addChildInputString(ts, "Tool World", CFG.storage_pack_world or "", "World", "TOOLWORLD", "Public", "df_pack_w")
+    uiStorage:addChildTooltip(ts, "Warning", "Tempat mengambil WL, SL, Jammer, Door, Blocker, dan Platform.", "Error", false)
+    uiStorage:addChildInputString(ts, "Door ID", CFG.storage_pack_door or "", "Door ID", "Optional", "DoorFront", "df_pack_d")
+    uiStorage:addChildButton(ts, "Use Current World", "df_btn_fill_cur_tool")
+    uiStorage:addChildButton(ts, "Clear Tool List", "df_btn_clear_tool_direct")
+    uiStorage:addChildButton(ts, "+ Add Tool Storage", "df_btn_add_tool_direct")
+
+    local dlgToolList = uiStorage:addDialog("Tool List", "Pilih Tool Storage untuk Edit atau Hapus", {})
+    local tl = dlgToolList.menu
+    local tTotal = #(CFG.storage_tool_list or {})
+    if tTotal == 0 then
+        uiStorage:addChildLabel(tl, "(Daftar Tool Storage kosong)")
+    else
+        for i, entry in ipairs(CFG.storage_tool_list) do
+            local dStr = (entry.door and entry.door ~= "") and (" (" .. tostring(entry.door) .. ")") or ""
+            uiStorage:addChildToggle(tl, string.format("%d. %s%s", i, tostring(entry.name), dStr), UI_EDIT_STATE.tl_idx == i, "df_tl_pick_" .. tostring(i), false)
+        end
+    end
+    uiStorage:addChildDivider(tl)
+    uiStorage:addChildInputString(tl, "New World", UI_EDIT_STATE.tl_world or "", "World", "NEWTOOL", "Public", "df_tl_edit_world")
+    uiStorage:addChildInputString(tl, "New Door ID", UI_EDIT_STATE.tl_door or "", "Door ID", "Optional", "DoorFront", "df_tl_edit_door")
+    uiStorage:addChildToggle(tl, "Delete Selected", UI_EDIT_STATE.tl_del == true, "df_tl_edit_del", false)
+    uiStorage:addChildButton(tl, "Apply Edit / Delete", "df_btn_tl_apply")
+    uiStorage:addChildButton(tl, "View Live List", "df_btn_tl_live")
+
+    local dlgSeedSetup = uiStorage:addDialog("Seed Storage Setup", "Tambah & kelola gudang seed/block", {})
+    local ss = dlgSeedSetup.menu
+    uiStorage:addChildInputString(ss, "Seed World", CFG.storage_seed_world or "", "World", "SEEDWORLD", "Public", "df_seed_w")
+    uiStorage:addChildInputString(ss, "Door ID", CFG.storage_seed_door or "", "Door ID", "Optional", "DoorFront", "df_seed_d")
+    uiStorage:addChildButton(ss, "Use Current World", "df_btn_fill_cur_seed")
+    uiStorage:addChildButton(ss, "Clear Seed List", "df_btn_clear_seed_direct")
+    uiStorage:addChildButton(ss, "+ Add Seed Storage", "df_btn_add_seed_direct")
+
+    local dlgSeedList = uiStorage:addDialog("Seed List", "Pilih Seed Storage untuk Edit atau Hapus", {})
+    local sl = dlgSeedList.menu
+    local sTotal = #(CFG.storage_seed_list or {})
+    if sTotal == 0 then
+        uiStorage:addChildLabel(sl, "(Daftar Seed Storage kosong)")
+    else
+        for i, entry in ipairs(CFG.storage_seed_list) do
+            local dStr = (entry.door and entry.door ~= "") and (" (" .. tostring(entry.door) .. ")") or ""
+            uiStorage:addChildToggle(sl, string.format("%d. %s%s", i, tostring(entry.name), dStr), UI_EDIT_STATE.sl_idx == i, "df_sl_pick_" .. tostring(i), false)
+        end
+    end
+    uiStorage:addChildDivider(sl)
+    uiStorage:addChildInputString(sl, "New World", UI_EDIT_STATE.sl_world or "", "World", "NEWSEED", "Public", "df_sl_edit_world")
+    uiStorage:addChildInputString(sl, "New Door ID", UI_EDIT_STATE.sl_door or "", "Door ID", "Optional", "DoorFront", "df_sl_edit_door")
+    uiStorage:addChildToggle(sl, "Delete Selected", UI_EDIT_STATE.sl_del == true, "df_sl_edit_del", false)
+    uiStorage:addChildButton(sl, "Apply Edit / Delete", "df_btn_sl_apply")
+    uiStorage:addChildButton(sl, "View Live List", "df_btn_sl_live")
+
+    local dlgSaveRules = uiStorage:addDialog("Save Rules", "Atur item & batas penyimpanan otomatis", {})
+    local sr = dlgSaveRules.menu
+    uiStorage:addChildInputInt(sr, "Seed Threshold", tostring(CFG.save_seed_threshold or 180), "Limit", "180", "FormatListNumbered", "df_seed_thresh")
+    uiStorage:addChildToggle(sr, "Save Dirt Seed", CFG.save_dirt_seed, "df_save_dirt", true)
+    uiStorage:addChildToggle(sr, "Save Cave Seed", CFG.save_cave_seed, "df_save_cave", true)
+    uiStorage:addChildToggle(sr, "Save Lava Seed", CFG.save_lava_seed, "df_save_lava", true)
+    uiStorage:addChildToggle(sr, "Save Rock Seed", CFG.save_rock_seed, "df_save_rock", true)
+    uiStorage:addChildToggle(sr, "Save Lava Block", CFG.save_lava_block, "df_save_lava_block", true)
+    uiStorage:addChildToggle(sr, "Custom Save Item", CFG.use_custom_save, "df_use_custom_save", true)
+    uiStorage:addChildItemPicker(sr, "Save Item", ITEM_NAME_CACHE[CFG.custom_save_itemid] or resolveItemName(CFG.custom_save_itemid), tostring(CFG.custom_save_itemid), "df_pick_save_item")
+    uiStorage:addChildButton(sr, "Test Drop", "df_btn_test_drop")
+
+    return uiStorage:generateJSON()
+end
+
+local function registerNativeBorenStoreUI()
+    if not addCategory or not addIntoModule then return end
+
     local idDoorName = ITEM_NAME_CACHE[CFG.id_door_itemid] or resolveItemName(CFG.id_door_itemid)
     local blkDoorName = ITEM_NAME_CACHE[CFG.blocker_door_itemid] or resolveItemName(CFG.blocker_door_itemid)
+
+    -- Tab 2: Lock & Door
     local uiLock = createNativeUI("2. Lock & Door", "Lock")
     uiLock:addLabelApp("Lock & Door Setup", "Lock")
-    uiLock:addToggle("Ignore Lock", CFG.ignore_lock, "df_ignore_lock", true)
-    uiLock:addTooltip("Warning", "Jika aktif, bot tetap memproses world tanpa memasang/mengecek WL baru.", "Error", false)
-    uiLock:addToggle("World Lock (WL)", CFG.use_wl, "df_use_wl", true)
-    uiLock:addToggle("WL Public", CFG.wl_public, "df_wl_public", true)
-    uiLock:addDivider()
-    uiLock:addToggle("Small Lock (SL)", CFG.use_sl, "df_use_sl", true)
-    uiLock:addToggle("SL Ignore Air", CFG.sl_ignore_air, "df_sl_ignore", true)
-    uiLock:addToggle("SL Public", CFG.sl_public, "df_sl_public", true)
-    uiLock:addDivider()
-    uiLock:addToggle("Signal Jammer", CFG.use_jammer, "df_use_jammer", true)
-    uiLock:addToggle("Place Door ID", CFG.use_id_door, "df_use_id_door", true)
-    uiLock:addItemPicker("Door Item", idDoorName, tostring(CFG.id_door_itemid), "df_pick_id_door")
-    uiLock:addInputString("Door ID", CFG.door_id, "ID", "DIRTFARM", "Key", "df_door_id")
-    uiLock:addInputString("Door Label", CFG.door_label, "Label", "DF", "Label", "df_door_label")
-    uiLock:addDivider()
-    uiLock:addToggle("Blocker Door", CFG.use_blocker_door, "df_use_blocker", true)
-    uiLock:addItemPicker("Blocker Item", blkDoorName, tostring(CFG.blocker_door_itemid), "df_pick_blocker_door")
+    local dlgLock = uiLock:addDialog("Lock Rules", "Atur WL, SL, Jammer, dan Ignore Lock", {})
+    local lm = dlgLock.menu
+    uiLock:addChildToggle(lm, "Ignore Lock", CFG.ignore_lock, "df_ignore_lock", true)
+    uiLock:addChildTooltip(lm, "Warning", "Jika aktif, bot tetap memproses world tanpa memasang/mengecek WL baru.", "Error", false)
+    uiLock:addChildToggle(lm, "World Lock (WL)", CFG.use_wl, "df_use_wl", true)
+    uiLock:addChildToggle(lm, "WL Public", CFG.wl_public, "df_wl_public", true)
+    uiLock:addChildDivider(lm)
+    uiLock:addChildToggle(lm, "Small Lock (SL)", CFG.use_sl, "df_use_sl", true)
+    uiLock:addChildToggle(lm, "SL Ignore Air", CFG.sl_ignore_air, "df_sl_ignore", true)
+    uiLock:addChildToggle(lm, "SL Public", CFG.sl_public, "df_sl_public", true)
+    uiLock:addChildDivider(lm)
+    uiLock:addChildToggle(lm, "Signal Jammer", CFG.use_jammer, "df_use_jammer", true)
 
-    -- Tab 3: Storage
-    local uiStorage = createNativeUI("3. Storage", "Inventory")
-    uiStorage:addLabelApp("Tool & Seed Storage", "Inventory")
-    uiStorage:addInputString("Tool Storage", CFG.tool_storage_text, "World", "TOOLWORLD", "Public", "df_tool_storage_input")
-    uiStorage:addTooltip("Warning", "Tempat mengambil WL, SL, Jammer, Door, Platform, dan Trash.", "Error", false)
-    uiStorage:addInputString("Tool Door", CFG.tool_door_text, "Door ID", "Optional", "DoorFront", "df_tool_door_input")
-    uiStorage:addButton("+ Add Tool Stor", "df_btn_add_tool_stor")
-    uiStorage:addButton("Use Current World", "df_btn_add_cur_tool_stor")
-    uiStorage:addButton("Manage Tool Stor", "df_btn_view_tool_stor")
-    uiStorage:addButton("Clear Tool Stor", "df_btn_clear_tool_stor")
-    uiStorage:addDisplayList("Tool Storage List", "Default", "df_tool_stor_display_list")
-    uiStorage:addDivider()
-    uiStorage:addInputString("Seed Storage", CFG.seed_storage_text, "World", "SEEDWORLD", "Public", "df_seed_storage_input")
-    uiStorage:addInputString("Seed Door", CFG.seed_door_text, "Door ID", "Optional", "DoorFront", "df_seed_door_input")
-    uiStorage:addButton("+ Add Seed Stor", "df_btn_add_seed_stor")
-    uiStorage:addButton("Use Current World", "df_btn_add_cur_seed_stor")
-    uiStorage:addButton("Manage Seed Stor", "df_btn_view_seed_stor")
-    uiStorage:addButton("Clear Seed Stor", "df_btn_clear_seed_stor")
-    uiStorage:addDisplayList("Seed Storage List", "Default", "df_seed_stor_display_list")
-    uiStorage:addDivider()
-    uiStorage:addToggle("Auto Save Items", CFG.auto_save_items, "df_auto_save_items", true)
-    uiStorage:addInputInt("Save Threshold", tostring(CFG.save_item_threshold), "Limit", "150", "FormatListNumbered", "df_save_thresh")
-    uiStorage:addItemPicker("Save Item", ITEM_NAME_CACHE[CFG.custom_save_itemid] or resolveItemName(CFG.custom_save_itemid), tostring(CFG.custom_save_itemid), "df_pick_save_item")
-    uiStorage:addButton("Test Drop", "df_btn_test_drop")
+    local dlgDoor = uiLock:addDialog("Door ID Setup", "Atur Door ID, Label, dan Delay", {})
+    local dm = dlgDoor.menu
+    uiLock:addChildToggle(dm, "Place Door ID", CFG.use_id_door, "df_use_id_door", true)
+    uiLock:addChildItemPicker(dm, "Door Item", idDoorName, tostring(CFG.id_door_itemid), "df_pick_id_door")
+    uiLock:addChildInputString(dm, "Door ID", CFG.door_id, "ID", "DIRTFARM", "Key", "df_door_id")
+    uiLock:addChildInputString(dm, "Door Label", CFG.door_label, "Label", "DF", "Label", "df_door_label")
+    uiLock:addChildSlider(dm, "Tele Delay (ms)", 300, 3000, CFG.delay_tele_door or 1500, 100, false, "df_delay_tele_door")
+
+    local dlgBlocker = uiLock:addDialog("Blocker Door", "Atur pemasangan Blocker Door", {})
+    local bm = dlgBlocker.menu
+    uiLock:addChildToggle(bm, "Blocker Door", CFG.use_blocker_door, "df_use_blocker", true)
+    uiLock:addChildItemPicker(bm, "Blocker Item", blkDoorName, tostring(CFG.blocker_door_itemid), "df_pick_blocker")
 
     -- Tab 4: Settings
     local uiSetting = createNativeUI("4. Settings", "Build")
     uiSetting:addLabelApp("DF Settings", "Build")
-    uiSetting:addToggle("Auto Collect", CFG.auto_collect, "df_auto_collect", true)
-    uiSetting:addSlider("Collect Range", 1, 6, CFG.collect_range, 1, false, "df_collect_range")
-    uiSetting:addToggle("Auto Reconnect", CFG.auto_reconnect, "df_auto_reconnect", true)
-    uiSetting:addToggle("Anti Lava", CFG.use_anti_lava, "df_anti_lava", true)
-    uiSetting:addToggle("ModFly", CFG.use_modfly, "df_modfly", true)
-    uiSetting:addDivider()
-    uiSetting:addToggle("Break 3 Rows", CFG.break_3_mode, "df_break_3_mode", true)
-    uiSetting:addToggle("Clear Sides", CFG.clear_sides, "df_clear_sides", true)
-    uiSetting:addSlider("Side Delay (ms)", 0, 500, CFG.delay_clear_sides, 20, false, "df_delay_sides")
-    uiSetting:addToggle("Break Cave BG", CFG.break_cave_bg, "df_break_cave", true)
-    uiSetting:addToggle("Break Lava", CFG.break_lava, "df_break_lava", true)
-    uiSetting:addToggle("Break Rock", CFG.break_rock, "df_break_rock", true)
-    uiSetting:addToggle("Build Upper", CFG.build_upper, "df_build_upper", true)
-    uiSetting:addToggle("Auto Plant Dirt", CFG.auto_farm_dirt, "df_auto_farm", true)
-    uiSetting:addSlider("Max Plant Dirt", 10, 98, CFG.max_plant_dirt, 2, false, "df_max_plant_dirt")
-    uiSetting:addDivider()
-    uiSetting:addToggle("Use Platform", CFG.use_platform, "df_use_platform", true)
-    uiSetting:addItemPicker("Platform Item", ITEM_NAME_CACHE[CFG.platform_itemid] or resolveItemName(CFG.platform_itemid), tostring(CFG.platform_itemid), "df_pick_platform")
-    uiSetting:addToggle("Left (x=1)", CFG.plat_left, "df_plat_left", true)
-    uiSetting:addToggle("Right (x=98)", CFG.plat_right, "df_plat_right", true)
-    uiSetting:addDivider()
-    uiSetting:addToggle("Auto Trash", CFG.auto_trash_junk, "df_auto_trash", true)
-    uiSetting:addTooltip("Warning", "Menghancurkan block sampah di list bawah saat melebihi batas.", "Error", false)
-    uiSetting:addSlider("Trash Limit", 10, 200, CFG.trash_threshold, 10, false, "df_trash_thresh")
-    uiSetting:addItemPicker("Trash Item", ITEM_NAME_CACHE[CFG.trash_picker_itemid] or resolveItemName(CFG.trash_picker_itemid), tostring(CFG.trash_picker_itemid), "df_pick_trash_item")
-    uiSetting:addButton("+ Add Trash", "df_btn_add_trash")
-    uiSetting:addButton("- Remove Trash", "df_btn_rem_trash")
-    uiSetting:addButton("Manage Trash", "df_btn_view_trash")
-    uiSetting:addButton("Reset Trash", "df_btn_reset_trash")
-    uiSetting:addDisplayList("Trash List", "[]", "df_trash_display_list")
-    uiSetting:addDivider()
-    uiSetting:addSlider("Break Delay (ms)", 80, 400, CFG.delay_break, 10, false, "df_delay_break")
-    uiSetting:addSlider("Place Delay (ms)", 80, 400, CFG.delay_place, 10, false, "df_delay_place")
-    uiSetting:addSlider("Walk Delay (ms)", 80, 500, CFG.delay_walk, 10, false, "df_delay_walk")
-    uiSetting:addSlider("Warp Delay (ms)", 3000, 8000, CFG.delay_warp, 250, false, "df_delay_warp")
+    local dlgFarm = uiSetting:addDialog("Break & Farm", "Atur mode break, clear pinggir, dan tanam dirt", {})
+    local fm = dlgFarm.menu
+    uiSetting:addChildToggle(fm, "Break 3 Rows", CFG.break_3_mode, "df_break_3_mode", true)
+    uiSetting:addChildToggle(fm, "Clear Sides", CFG.clear_sides, "df_clear_sides", true)
+    uiSetting:addChildSlider(fm, "Side Delay (ms)", 0, 500, CFG.delay_clear_sides, 20, false, "df_delay_sides")
+    uiSetting:addChildToggle(fm, "Break Cave BG", CFG.break_cave_bg, "df_break_cave", true)
+    uiSetting:addChildToggle(fm, "Break Lava", CFG.break_lava, "df_break_lava", true)
+    uiSetting:addChildToggle(fm, "Break Rock", CFG.break_rock, "df_break_rock", true)
+    uiSetting:addChildToggle(fm, "Build Upper", CFG.build_upper, "df_build_upper", true)
+    uiSetting:addChildToggle(fm, "Auto Plant Dirt", CFG.auto_farm_dirt, "df_auto_farm", true)
+    uiSetting:addChildSlider(fm, "Max Plant Dirt", 10, 98, CFG.max_plant_dirt, 2, false, "df_max_plant_dirt")
+
+    local dlgPlat = uiSetting:addDialog("Platform Setup", "Pasang platform di sisi kiri/kanan DF", {})
+    local pm = dlgPlat.menu
+    uiSetting:addChildToggle(pm, "Use Platform", CFG.use_platform, "df_use_platform", true)
+    uiSetting:addChildTooltip(pm, "Warning", "Memasang platform di pinggir kiri (x=1) dan/atau kanan (x=98) DF.", "Error", false)
+    uiSetting:addChildItemPicker(pm, "Platform Item", ITEM_NAME_CACHE[CFG.platform_itemid] or resolveItemName(CFG.platform_itemid), tostring(CFG.platform_itemid), "df_pick_platform")
+    uiSetting:addChildToggle(pm, "Left (x=1)", CFG.plat_left, "df_plat_left", true)
+    uiSetting:addChildToggle(pm, "Right (x=98)", CFG.plat_right, "df_plat_right", true)
+
+    local dlgTrash = uiSetting:addDialog("Auto Trash", "Buang block sampah otomatis saat melebihi batas", {})
+    local tm = dlgTrash.menu
+    uiSetting:addChildToggle(tm, "Auto Trash", CFG.auto_trash_junk, "df_auto_trash", true)
+    uiSetting:addChildTooltip(tm, "Warning", "Menghancurkan block sampah di list saat jumlah di backpack melebihi batas.", "Error", false)
+    uiSetting:addChildSlider(tm, "Trash Limit", 10, 200, CFG.trash_threshold, 10, false, "df_trash_thresh")
+    uiSetting:addChildItemPicker(tm, "Trash Item", ITEM_NAME_CACHE[CFG.trash_picker_itemid] or resolveItemName(CFG.trash_picker_itemid), tostring(CFG.trash_picker_itemid), "df_pick_trash_item")
+    uiSetting:addChildButton(tm, "+ Add Trash", "df_btn_add_trash")
+    uiSetting:addChildButton(tm, "- Remove Trash", "df_btn_rem_trash")
+    uiSetting:addChildButton(tm, "Reset Trash", "df_btn_reset_trash")
+    uiSetting:addChildButton(tm, "View Trash List", "df_btn_view_trash")
+
+    local dlgSpeed = uiSetting:addDialog("Cheats & Delays", "Auto Collect, Reconnect, ModFly, dan Delay bot", {})
+    local sm = dlgSpeed.menu
+    uiSetting:addChildToggle(sm, "Auto Collect", CFG.auto_collect, "df_auto_collect", true)
+    uiSetting:addChildSlider(sm, "Collect Range", 1, 6, CFG.collect_range, 1, false, "df_collect_range")
+    uiSetting:addChildToggle(sm, "Auto Reconnect", CFG.auto_reconnect, "df_auto_reconnect", true)
+    uiSetting:addChildToggle(sm, "Anti Lava", CFG.use_anti_lava, "df_anti_lava", true)
+    uiSetting:addChildToggle(sm, "ModFly", CFG.use_modfly, "df_modfly", true)
+    uiSetting:addChildDivider(sm)
+    uiSetting:addChildSlider(sm, "Break Delay (ms)", 80, 400, CFG.delay_break, 10, false, "df_delay_break")
+    uiSetting:addChildSlider(sm, "Place Delay (ms)", 80, 400, CFG.delay_place, 10, false, "df_delay_place")
+    uiSetting:addChildSlider(sm, "Walk Delay (ms)", 110, 500, math.max(110, CFG.delay_walk), 10, false, "df_delay_walk")
+    uiSetting:addChildSlider(sm, "Warp Delay (ms)", 3000, 8000, CFG.delay_warp, 250, false, "df_delay_warp")
 
     -- Tab 5: Logs & Bag
     local uiBackpack = createNativeUI("5. Logs & Bag", "Terminal")
     uiBackpack:addLabelApp("Logs & Backpack", "Terminal")
-    uiBackpack:addToggle("Mini Console", false, "df_mini_console", false)
-    uiBackpack:addToggle("Errors Only", false, "df_console_err_only", false)
-    uiBackpack:addButton("Open Log", "df_btn_open_console")
-    uiBackpack:addButton("Clear Log", "df_btn_clear_console")
-    uiBackpack:addDivider()
-    uiBackpack:addButton("Refresh Bag", "df_btn_refresh_bag")
-    uiBackpack:addDisplayList("Backpack Items", "Default", "df_bag_display_list")
+    local dlgLogs = uiBackpack:addDialog("Logs & Status", "Lihat status bot dan catatan aktivitas", {})
+    local lg = dlgLogs.menu
+    uiBackpack:addChildButton(lg, "View Bot Status", "df_btn_view_status")
+    uiBackpack:addChildButton(lg, "View Live Logs", "df_btn_open_console")
+    uiBackpack:addChildButton(lg, "Clear Log", "df_btn_clear_console")
+    local dlgBag = uiBackpack:addDialog("Backpack", "Lihat daftar item di backpack", {})
+    uiBackpack:addChildButton(dlgBag.menu, "Refresh & View Bag", "df_btn_refresh_bag")
 
     pcall(addCategory, "Boren Store", "Storefront")
-    pcall(addIntoModule, uiWorld:generateJSON(), "Boren Store")
+    pcall(addIntoModule, buildWorldTabJSON(), "Boren Store")
     pcall(addIntoModule, uiLock:generateJSON(), "Boren Store")
-    pcall(addIntoModule, uiStorage:generateJSON(), "Boren Store")
+    pcall(addIntoModule, buildStorageTabJSON(), "Boren Store")
     pcall(addIntoModule, uiSetting:generateJSON(), "Boren Store")
     pcall(addIntoModule, uiBackpack:generateJSON(), "Boren Store")
+end
+
+rebuildWorldTabUI = function()
+    if not addIntoModule then return end
+    pcall(addIntoModule, buildWorldTabJSON(), "Boren Store")
+    for i = 1, #(CFG.world_list or {}) do
+        if registerSingleAlias then registerSingleAlias("df_wl_pick_" .. tostring(i)) end
+    end
+end
+
+rebuildStorageTabUI = function()
+    if not addIntoModule then return end
+    pcall(addIntoModule, buildStorageTabJSON(), "Boren Store")
+    for i = 1, #(CFG.storage_tool_list or {}) do
+        if registerSingleAlias then registerSingleAlias("df_tl_pick_" .. tostring(i)) end
+    end
+    for i = 1, #(CFG.storage_seed_list or {}) do
+        if registerSingleAlias then registerSingleAlias("df_sl_pick_" .. tostring(i)) end
+    end
 end
 
 -- Handle events from Native Growlauncher Menu ("Boren Store")
@@ -7122,12 +7328,91 @@ local function handleUIValue(vtype, name, value)
         updatePowerStatusList()
         if sendNotification then pcall(sendNotification, "Auto DF dihentikan!") end
         return
+    elseif name:sub(1, 11) == "df_wl_pick_" then
+        local idx = tonumber(name:sub(12))
+        if idx and CFG.world_list[idx] then
+            if toBoolVal(value) then
+                UI_EDIT_STATE.wl_idx = idx
+                UI_EDIT_STATE.wl_world = CFG.world_list[idx].name or ""
+                UI_EDIT_STATE.wl_door = CFG.world_list[idx].door or ""
+                UI_EDIT_STATE.wl_del = false
+                if editValue then
+                    pcall(editValue, "df_wl_edit_world", UI_EDIT_STATE.wl_world)
+                    pcall(editValue, "df_wl_edit_door", UI_EDIT_STATE.wl_door)
+                end
+                if editToggle then pcall(editToggle, "df_wl_edit_del", false) end
+                if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE.wl_world) end
+            elseif UI_EDIT_STATE.wl_idx == idx then
+                UI_EDIT_STATE.wl_idx = nil
+            end
+        end
+        return
+    elseif name == "df_wl_edit_world" then
+        UI_EDIT_STATE.wl_world = tostring(value or ""):upper():gsub("%s+", "")
+        return
+    elseif name == "df_wl_edit_door" then
+        UI_EDIT_STATE.wl_door = tostring(value or ""):gsub("%s+", "")
+        return
+    elseif name == "df_wl_edit_del" then
+        UI_EDIT_STATE.wl_del = toBoolVal(value)
+        return
+    elseif name == "df_btn_wl_apply" then
+        local idx = UI_EDIT_STATE.wl_idx
+        if not idx or not CFG.world_list[idx] then
+            if sendNotification then pcall(sendNotification, "Pilih dulu salah satu world dari daftar!") end
+            return
+        end
+        if UI_EDIT_STATE.wl_del then
+            local remName = CFG.world_list[idx].name
+            table.remove(CFG.world_list, idx)
+            UI_EDIT_STATE.wl_idx = nil
+            UI_EDIT_STATE.wl_world = ""
+            UI_EDIT_STATE.wl_door = ""
+            UI_EDIT_STATE.wl_del = false
+            persistConfig()
+            updateWorldDisplayList()
+            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
+            if sendNotification then pcall(sendNotification, "World dihapus: " .. tostring(remName)) end
+        else
+            local nw = readGLString("df_wl_edit_world", UI_EDIT_STATE.wl_world):upper():gsub("%s+", "")
+            local nd = readGLString("df_wl_edit_door", UI_EDIT_STATE.wl_door):gsub("%s+", "")
+            if nw ~= "" then CFG.world_list[idx].name = nw end
+            CFG.world_list[idx].door = nd
+            UI_EDIT_STATE.wl_idx = nil
+            UI_EDIT_STATE.wl_world = ""
+            UI_EDIT_STATE.wl_door = ""
+            persistConfig()
+            updateWorldDisplayList()
+            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
+            if sendNotification then pcall(sendNotification, "World diperbarui: " .. tostring(CFG.world_list[idx].name)) end
+        end
+        return
+    elseif name == "df_btn_wl_live" then
+        if sendDialog then
+            pcall(sendDialog, {
+                title = string.format("World List (%d)", #(CFG.world_list or {})),
+                alias = "df_wl_live_pop",
+                message = formatLiveListBody(CFG.world_list, "(Daftar world masih kosong)", true),
+            })
+        end
+        return
     elseif name == "df_manual_world_input" then
         CFG.manual_world_text = tostring(value or ""):upper()
         STATE.buf_world_name = CFG.manual_world_text
     elseif name == "df_manual_door_input" then
         CFG.manual_door_text = tostring(value or "")
         STATE.buf_world_door = CFG.manual_door_text
+    elseif name == "df_btn_fill_cur_world" then
+        local curW = getWorldNameSafe()
+        if curW ~= "" and curW ~= "EXIT" then
+            CFG.manual_world_text = curW
+            STATE.buf_world_name = curW
+            if editValue then pcall(editValue, "df_manual_world_input", curW) end
+            if sendNotification then pcall(sendNotification, "Form diisi world aktif: " .. curW .. " (tekan + Add World)") end
+        else
+            if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
+        end
+        return
     elseif name == "df_btn_add_world" then
         local wIn = readGLString("df_manual_world_input", "")
         if wIn ~= "" then
@@ -7142,40 +7427,35 @@ local function handleUIValue(vtype, name, value)
         local targetW = (STATE.buf_world_name ~= "" and STATE.buf_world_name) or CFG.manual_world_text
         local targetD = (STATE.buf_world_door ~= "" and STATE.buf_world_door) or CFG.manual_door_text
         local count = addManualWorldsFromString(targetW, targetD, false)
-        persistConfig()
-        updateWorldDisplayList()
         if count > 0 then
-            if sendNotification then pcall(sendNotification, string.format("%d World ditambahkan! (Total: %d)", count, #CFG.world_list)) end
-        else
-            if sendNotification then pcall(sendNotification, "Isi Nama World dulu di atas!") end
-        end
-    elseif name == "df_btn_add_cur_world" then
-        local curW = getWorldNameSafe()
-        if curW ~= "" and curW ~= "EXIT" then
-            STATE.buf_world_name = curW
-            CFG.manual_world_text = curW
-            addManualWorldsFromString(curW, STATE.buf_world_door, false)
+            CFG.manual_world_text = ""
+            CFG.manual_door_text = ""
+            STATE.buf_world_name = ""
+            STATE.buf_world_door = ""
+            if editValue then
+                pcall(editValue, "df_manual_world_input", "")
+                pcall(editValue, "df_manual_door_input", "")
+            end
             persistConfig()
             updateWorldDisplayList()
-            if sendNotification then pcall(sendNotification, string.format("World ditambahkan: %s (Total: %d)", curW, #CFG.world_list)) end
+            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
+            if sendNotification then pcall(sendNotification, string.format("%d World ditambahkan! (Total: %d)", count, #CFG.world_list)) end
         else
-            if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
+            if sendNotification then pcall(sendNotification, "Isi Target World terlebih dulu!") end
         end
+        return
     elseif name == "df_btn_clear_worlds" then
         CFG.world_list = {}
         CFG.manual_world_text = ""
+        CFG.manual_door_text = ""
         STATE.buf_world_name = ""
+        STATE.buf_world_door = ""
+        UI_EDIT_STATE.wl_idx = nil
         persistConfig()
         updateWorldDisplayList()
+        if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
         if sendNotification then pcall(sendNotification, "List world dikosongkan!") end
-    elseif name == "df_btn_view_worlds" or name == "df_btn_copy_all_worlds" then
-        ensureRuntimeHooks()
-        updateWorldDisplayList()
-        if _G.showDFWorldsDialog then _G.showDFWorldsDialog() else openWorldListManagerDialog() end
-    elseif name == "df_btn_paste_worlds" then
-        ensureRuntimeHooks()
-        updateWorldDisplayList()
-        if _G.showDFBatchWorldDialog then _G.showDFBatchWorldDialog() else openWorldListManagerDialog() end
+        return
     elseif name == "df_world_file" then
         local f = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
         if f ~= "" then
@@ -7205,7 +7485,7 @@ local function handleUIValue(vtype, name, value)
         if fIn ~= "" then CFG.world_file_name = fIn:gsub("^%s+", ""):gsub("%s+$", "") end
         loadWorldListFromStorage(true)
         if updateWorldDisplayList then updateWorldDisplayList() end
-        if updateFileInfoDisplayList then updateFileInfoDisplayList() end
+        if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
     elseif name == "df_world_random" then
         CFG.world_mode = toBoolVal(value) and "random" or "manual"
     elseif name == "df_random_target" then
@@ -7283,9 +7563,19 @@ local function handleUIValue(vtype, name, value)
     elseif name == "df_pack_d" then
         CFG.storage_pack_door = tostring(value or "")
         persistConfig()
+    elseif name == "df_btn_fill_cur_tool" then
+        local curW = getWorldNameSafe()
+        if curW ~= "" and curW ~= "EXIT" then
+            CFG.storage_pack_world = curW
+            if editValue then pcall(editValue, "df_pack_w", curW) end
+            if sendNotification then pcall(sendNotification, "Form Tool diisi: " .. curW .. " (tekan + Add Tool Storage)") end
+        else
+            if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
+        end
+        return
     elseif name == "df_btn_add_tool_direct" then
-        local tWorld = tostring(CFG.storage_pack_world or ""):gsub("^%s+", ""):gsub("%s+$", "")
-        local tDoor = tostring(CFG.storage_pack_door or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local tWorld = readGLString("df_pack_w", CFG.storage_pack_world or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local tDoor = readGLString("df_pack_d", CFG.storage_pack_door or ""):gsub("^%s+", ""):gsub("%s+$", "")
         local parsed = parseStorageBatchFromString(tWorld)
         if #parsed == 0 and tWorld ~= "" and tWorld ~= "EXIT" and tWorld ~= "0" then
             table.insert(parsed, { name = tWorld:upper(), door = tDoor })
@@ -7303,32 +7593,117 @@ local function handleUIValue(vtype, name, value)
             end
         end
         if added > 0 then
-            CFG.storage_pack_world = CFG.storage_tool_list[1].name
-            CFG.storage_pack_door = CFG.storage_tool_list[1].door or ""
+            CFG.storage_pack_world = ""
+            CFG.storage_pack_door = ""
+            if editValue then
+                pcall(editValue, "df_pack_w", "")
+                pcall(editValue, "df_pack_d", "")
+            end
             persistConfig()
             if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
-            if sendNotification then pcall(sendNotification, string.format("%d Gudang Alat ditambahkan! (Total: %d)", added, #(CFG.storage_tool_list or {}))) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, string.format("%d Tool Storage ditambahkan! (Total: %d)", added, #(CFG.storage_tool_list or {}))) end
         else
-            if sendNotification then pcall(sendNotification, "Isi Nama World Storage Alat terlebih dulu!") end
+            if sendNotification then pcall(sendNotification, "Isi Tool World terlebih dulu!") end
         end
-    elseif name == "df_btn_manage_tools" or name == "df_tool_storage_list" then
-        if _G.showDFToolStorageDialog then _G.showDFToolStorageDialog() else openUnifiedToolManager() end
+        return
+    elseif name:sub(1, 11) == "df_tl_pick_" then
+        local idx = tonumber(name:sub(12))
+        if idx and CFG.storage_tool_list[idx] then
+            if toBoolVal(value) then
+                UI_EDIT_STATE.tl_idx = idx
+                UI_EDIT_STATE.tl_world = CFG.storage_tool_list[idx].name or ""
+                UI_EDIT_STATE.tl_door = CFG.storage_tool_list[idx].door or ""
+                UI_EDIT_STATE.tl_del = false
+                if editValue then
+                    pcall(editValue, "df_tl_edit_world", UI_EDIT_STATE.tl_world)
+                    pcall(editValue, "df_tl_edit_door", UI_EDIT_STATE.tl_door)
+                end
+                if editToggle then pcall(editToggle, "df_tl_edit_del", false) end
+                if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE.tl_world) end
+            elseif UI_EDIT_STATE.tl_idx == idx then
+                UI_EDIT_STATE.tl_idx = nil
+            end
+        end
+        return
+    elseif name == "df_tl_edit_world" then
+        UI_EDIT_STATE.tl_world = tostring(value or ""):upper():gsub("%s+", "")
+        return
+    elseif name == "df_tl_edit_door" then
+        UI_EDIT_STATE.tl_door = tostring(value or ""):gsub("%s+", "")
+        return
+    elseif name == "df_tl_edit_del" then
+        UI_EDIT_STATE.tl_del = toBoolVal(value)
+        return
+    elseif name == "df_btn_tl_apply" then
+        local idx = UI_EDIT_STATE.tl_idx
+        if not idx or not CFG.storage_tool_list[idx] then
+            if sendNotification then pcall(sendNotification, "Pilih dulu Tool Storage dari daftar!") end
+            return
+        end
+        if UI_EDIT_STATE.tl_del then
+            local remName = CFG.storage_tool_list[idx].name
+            table.remove(CFG.storage_tool_list, idx)
+            UI_EDIT_STATE.tl_idx = nil
+            UI_EDIT_STATE.tl_world = ""
+            UI_EDIT_STATE.tl_door = ""
+            UI_EDIT_STATE.tl_del = false
+            persistConfig()
+            if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, "Tool Storage dihapus: " .. tostring(remName)) end
+        else
+            local nw = readGLString("df_tl_edit_world", UI_EDIT_STATE.tl_world):upper():gsub("%s+", "")
+            local nd = readGLString("df_tl_edit_door", UI_EDIT_STATE.tl_door):gsub("%s+", "")
+            if nw ~= "" then CFG.storage_tool_list[idx].name = nw end
+            CFG.storage_tool_list[idx].door = nd
+            UI_EDIT_STATE.tl_idx = nil
+            UI_EDIT_STATE.tl_world = ""
+            UI_EDIT_STATE.tl_door = ""
+            persistConfig()
+            if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, "Tool Storage diperbarui: " .. tostring(CFG.storage_tool_list[idx].name)) end
+        end
+        return
+    elseif name == "df_btn_tl_live" then
+        if sendDialog then
+            pcall(sendDialog, {
+                title = string.format("Tool Storage (%d)", #(CFG.storage_tool_list or {})),
+                alias = "df_tl_live_pop",
+                message = formatLiveListBody(CFG.storage_tool_list, "(Daftar Tool Storage kosong)", false),
+            })
+        end
+        return
     elseif name == "df_btn_clear_tool_direct" then
         CFG.storage_tool_list = {}
         CFG.storage_pack_world = ""
         CFG.storage_pack_door = ""
+        UI_EDIT_STATE.tl_idx = nil
         persistConfig()
         if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
-        if sendNotification then pcall(sendNotification, "Daftar Gudang Alat dikosongkan!") end
+        if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+        if sendNotification then pcall(sendNotification, "Daftar Tool Storage dikosongkan!") end
+        return
     elseif name == "df_seed_w" then
         CFG.storage_seed_world = tostring(value or ""):upper()
         persistConfig()
     elseif name == "df_seed_d" then
         CFG.storage_seed_door = tostring(value or "")
         persistConfig()
+    elseif name == "df_btn_fill_cur_seed" then
+        local curW = getWorldNameSafe()
+        if curW ~= "" and curW ~= "EXIT" then
+            CFG.storage_seed_world = curW
+            if editValue then pcall(editValue, "df_seed_w", curW) end
+            if sendNotification then pcall(sendNotification, "Form Seed diisi: " .. curW .. " (tekan + Add Seed Storage)") end
+        else
+            if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
+        end
+        return
     elseif name == "df_btn_add_seed_direct" then
-        local sWorld = tostring(CFG.storage_seed_world or ""):gsub("^%s+", ""):gsub("%s+$", "")
-        local sDoor = tostring(CFG.storage_seed_door or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local sWorld = readGLString("df_seed_w", CFG.storage_seed_world or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local sDoor = readGLString("df_seed_d", CFG.storage_seed_door or ""):gsub("^%s+", ""):gsub("%s+$", "")
         local parsed = parseStorageBatchFromString(sWorld)
         if #parsed == 0 and sWorld ~= "" and sWorld ~= "EXIT" and sWorld ~= "0" then
             table.insert(parsed, { name = sWorld:upper(), door = sDoor })
@@ -7346,23 +7721,98 @@ local function handleUIValue(vtype, name, value)
             end
         end
         if added > 0 then
-            CFG.storage_seed_world = CFG.storage_seed_list[1].name
-            CFG.storage_seed_door = CFG.storage_seed_list[1].door or ""
+            CFG.storage_seed_world = ""
+            CFG.storage_seed_door = ""
+            if editValue then
+                pcall(editValue, "df_seed_w", "")
+                pcall(editValue, "df_seed_d", "")
+            end
             persistConfig()
             if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
-            if sendNotification then pcall(sendNotification, string.format("%d Gudang Seed ditambahkan! (Total: %d)", added, #(CFG.storage_seed_list or {}))) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, string.format("%d Seed Storage ditambahkan! (Total: %d)", added, #(CFG.storage_seed_list or {}))) end
         else
-            if sendNotification then pcall(sendNotification, "Isi Nama World Storage Seed terlebih dulu!") end
+            if sendNotification then pcall(sendNotification, "Isi Seed World terlebih dulu!") end
         end
-    elseif name == "df_btn_manage_seeds" or name == "df_seed_storage_list" then
-        if _G.showDFSeedStorageDialog then _G.showDFSeedStorageDialog() else openUnifiedSeedManager() end
+        return
+    elseif name:sub(1, 11) == "df_sl_pick_" then
+        local idx = tonumber(name:sub(12))
+        if idx and CFG.storage_seed_list[idx] then
+            if toBoolVal(value) then
+                UI_EDIT_STATE.sl_idx = idx
+                UI_EDIT_STATE.sl_world = CFG.storage_seed_list[idx].name or ""
+                UI_EDIT_STATE.sl_door = CFG.storage_seed_list[idx].door or ""
+                UI_EDIT_STATE.sl_del = false
+                if editValue then
+                    pcall(editValue, "df_sl_edit_world", UI_EDIT_STATE.sl_world)
+                    pcall(editValue, "df_sl_edit_door", UI_EDIT_STATE.sl_door)
+                end
+                if editToggle then pcall(editToggle, "df_sl_edit_del", false) end
+                if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE.sl_world) end
+            elseif UI_EDIT_STATE.sl_idx == idx then
+                UI_EDIT_STATE.sl_idx = nil
+            end
+        end
+        return
+    elseif name == "df_sl_edit_world" then
+        UI_EDIT_STATE.sl_world = tostring(value or ""):upper():gsub("%s+", "")
+        return
+    elseif name == "df_sl_edit_door" then
+        UI_EDIT_STATE.sl_door = tostring(value or ""):gsub("%s+", "")
+        return
+    elseif name == "df_sl_edit_del" then
+        UI_EDIT_STATE.sl_del = toBoolVal(value)
+        return
+    elseif name == "df_btn_sl_apply" then
+        local idx = UI_EDIT_STATE.sl_idx
+        if not idx or not CFG.storage_seed_list[idx] then
+            if sendNotification then pcall(sendNotification, "Pilih dulu Seed Storage dari daftar!") end
+            return
+        end
+        if UI_EDIT_STATE.sl_del then
+            local remName = CFG.storage_seed_list[idx].name
+            table.remove(CFG.storage_seed_list, idx)
+            UI_EDIT_STATE.sl_idx = nil
+            UI_EDIT_STATE.sl_world = ""
+            UI_EDIT_STATE.sl_door = ""
+            UI_EDIT_STATE.sl_del = false
+            persistConfig()
+            if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, "Seed Storage dihapus: " .. tostring(remName)) end
+        else
+            local nw = readGLString("df_sl_edit_world", UI_EDIT_STATE.sl_world):upper():gsub("%s+", "")
+            local nd = readGLString("df_sl_edit_door", UI_EDIT_STATE.sl_door):gsub("%s+", "")
+            if nw ~= "" then CFG.storage_seed_list[idx].name = nw end
+            CFG.storage_seed_list[idx].door = nd
+            UI_EDIT_STATE.sl_idx = nil
+            UI_EDIT_STATE.sl_world = ""
+            UI_EDIT_STATE.sl_door = ""
+            persistConfig()
+            if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, "Seed Storage diperbarui: " .. tostring(CFG.storage_seed_list[idx].name)) end
+        end
+        return
+    elseif name == "df_btn_sl_live" then
+        if sendDialog then
+            pcall(sendDialog, {
+                title = string.format("Seed Storage (%d)", #(CFG.storage_seed_list or {})),
+                alias = "df_sl_live_pop",
+                message = formatLiveListBody(CFG.storage_seed_list, "(Daftar Seed Storage kosong)", false),
+            })
+        end
+        return
     elseif name == "df_btn_clear_seed_direct" then
         CFG.storage_seed_list = {}
         CFG.storage_seed_world = ""
         CFG.storage_seed_door = ""
+        UI_EDIT_STATE.sl_idx = nil
         persistConfig()
         if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
-        if sendNotification then pcall(sendNotification, "Daftar Gudang Seed dikosongkan!") end
+        if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+        if sendNotification then pcall(sendNotification, "Daftar Seed Storage dikosongkan!") end
+        return
     elseif name == "df_seed_thresh" then
         CFG.save_seed_threshold = tonumber(value) or 180
         persistConfig()
@@ -7479,9 +7929,14 @@ local function handleUIValue(vtype, name, value)
         if updateTrashDisplayList then pcall(updateTrashDisplayList) end
         if sendNotification then pcall(sendNotification, "List Trash direset ke default (Lava, Cave, Rock)!") end
     elseif name == "df_btn_view_trash" then
-        ensureRuntimeHooks()
-        if not openTrashListManagerDialog() then
-            if sendNotification then pcall(sendNotification, "Masuk ke world dulu untuk membuka List Trash!") end
+        local tList = getConfiguredTrashItemList()
+        local lines = {}
+        for idx, tid in ipairs(tList) do
+            table.insert(lines, string.format("%d. %s (ID: %d)", idx, resolveItemName(tid), tid))
+        end
+        local msg = (#lines > 0) and table.concat(lines, "\n") or "(List Trash kosong)"
+        if sendDialog then
+            pcall(sendDialog, { title = string.format("Trash List (%d)", #lines), alias = "df_trash_live_pop", message = msg })
         end
     elseif name == "df_delay_break" then
         CFG.delay_break = tonumber(value) or 180
@@ -7490,18 +7945,27 @@ local function handleUIValue(vtype, name, value)
         CFG.delay_place = tonumber(value) or 160
         persistConfig()
     elseif name == "df_delay_walk" then
-        CFG.delay_walk = tonumber(value) or 250
+        CFG.delay_walk = math.max(110, tonumber(value) or 250)
         persistConfig()
     elseif name == "df_delay_warp" then
         CFG.delay_warp = tonumber(value) or 4500
         persistConfig()
-    elseif name == "df_mini_console" then
-        STATE.show_mini_console = toBoolVal(value)
-    elseif name == "df_console_err_only" then
-        STATE.console_errors_only = toBoolVal(value)
+    elseif name == "df_btn_view_status" then
+        local msg = string.format("Status: %s\nDetail: %s\nWorld Aktif: %s\nSelesai: %d",
+            tostring(STATE.status or "Idle"), tostring(STATE.status_detail or "-"),
+            tostring(STATE.active_world ~= "" and STATE.active_world or "-"), tonumber(STATE.worlds_completed) or 0)
+        if sendDialog then
+            pcall(sendDialog, { title = "Bot Status", alias = "df_status_live_pop", message = msg })
+        end
     elseif name == "df_btn_open_console" then
-        ensureRuntimeHooks()
-        openMiniConsoleDialog(STATE.console_errors_only)
+        local src = STATE.logs or {}
+        local startIdx = math.max(1, #src - 24)
+        local out = {}
+        for i = startIdx, #src do table.insert(out, tostring(src[i])) end
+        local msg = (#out > 0) and table.concat(out, "\n") or "(Belum ada log aktivitas)"
+        if sendDialog then
+            pcall(sendDialog, { title = "Activity Logs", alias = "df_logs_live_pop", message = msg })
+        end
     elseif name == "df_btn_clear_console" then
         STATE.logs = {}
         STATE.error_logs = {}
@@ -7509,10 +7973,14 @@ local function handleUIValue(vtype, name, value)
         if sendNotification then pcall(sendNotification, "Log & Error dibersihkan!") end
     elseif name == "df_btn_refresh_bag" then
         refreshInventorySnapshot()
-        updateBagDisplayList()
-        updateLogDisplayList()
-        updatePowerStatusList()
-        if sendNotification then pcall(sendNotification, "Isi backpack diperbarui!") end
+        local lines = {}
+        for _, it in ipairs(STATE.inv_snapshot or {}) do
+            table.insert(lines, string.format("- %s (ID: %d) x%d", tostring(it.name or resolveItemName(it.id)), tonumber(it.id) or 0, tonumber(it.count) or 0))
+        end
+        local msg = (#lines > 0) and table.concat(lines, "\n") or "(Backpack kosong)"
+        if sendDialog then
+            pcall(sendDialog, { title = string.format("Backpack (%d)", #lines), alias = "df_bag_live_pop", message = msg })
+        end
     end
 
     if name:sub(1, 3) == "df_" then
@@ -7541,19 +8009,35 @@ if true then
 end
 
 -- Daftarkan setOnValue untuk semua alias UI agar tombol/input merespons di semua versi Growlauncher
+registerSingleAlias = function(aliasName)
+    if not setOnValue or not aliasName or aliasName == "" then return end
+    pcall(setOnValue, aliasName, function(a1, a2, a3)
+        if a2 == aliasName then
+            OnValue(a1, a2, a3)
+        elseif a1 == aliasName then
+            OnValue(0, a1, a2)
+        else
+            OnValue(0, aliasName, a1)
+        end
+    end)
+end
+
 local ALL_UI_ALIASES = {
-    "df_run_power", "df_btn_stop_df", "df_pause_toggle",
+    "df_run_power", "df_pause_toggle",
+    "df_wl_edit_world", "df_wl_edit_door", "df_wl_edit_del", "df_btn_wl_apply", "df_btn_wl_live",
     "df_manual_world_input", "df_manual_door_input",
-    "df_btn_add_world", "df_btn_add_cur_world", "df_btn_paste_worlds", "df_btn_copy_all_worlds", "df_btn_clear_worlds", "df_btn_view_worlds",
-    "df_world_file", "df_btn_browse_files", "df_file_info_list", "df_btn_save_worlds", "df_btn_load_worlds",
+    "df_btn_fill_cur_world", "df_btn_add_world", "df_btn_clear_worlds",
+    "df_world_file", "df_btn_save_worlds", "df_btn_load_worlds",
     "df_world_random", "df_random_target", "df_random_len", "df_random_num",
     "df_ignore_lock", "df_use_wl", "df_wl_public",
     "df_use_sl", "df_sl_ignore", "df_sl_public",
-    "df_use_jammer", "df_use_id_door", "df_pick_id_door", "df_input_id_door", "df_door_id", "df_door_label", "df_delay_tele_door",
-    "df_use_blocker", "df_pick_blocker", "df_input_blocker",
-    "df_pack_w", "df_pack_d", "df_btn_add_tool_direct", "df_btn_manage_tools", "df_btn_clear_tool_direct", "df_tool_storage_list",
-    "df_seed_w", "df_seed_d", "df_btn_add_seed_direct", "df_btn_manage_seeds", "df_btn_clear_seed_direct", "df_seed_storage_list", "df_seed_thresh",
-    "df_save_dirt", "df_save_cave", "df_save_lava", "df_save_rock", "df_save_lava_block",
+    "df_use_jammer", "df_use_id_door", "df_pick_id_door", "df_door_id", "df_door_label", "df_delay_tele_door",
+    "df_use_blocker", "df_pick_blocker",
+    "df_pack_w", "df_pack_d", "df_btn_fill_cur_tool", "df_btn_add_tool_direct", "df_btn_clear_tool_direct",
+    "df_tl_edit_world", "df_tl_edit_door", "df_tl_edit_del", "df_btn_tl_apply", "df_btn_tl_live",
+    "df_seed_w", "df_seed_d", "df_btn_fill_cur_seed", "df_btn_add_seed_direct", "df_btn_clear_seed_direct",
+    "df_sl_edit_world", "df_sl_edit_door", "df_sl_edit_del", "df_btn_sl_apply", "df_btn_sl_live",
+    "df_seed_thresh", "df_save_dirt", "df_save_cave", "df_save_lava", "df_save_rock", "df_save_lava_block",
     "df_use_custom_save", "df_pick_save_item", "df_btn_test_drop",
     "df_auto_collect", "df_collect_range", "df_auto_reconnect", "df_anti_lava", "df_modfly",
     "df_clear_sides", "df_delay_sides", "df_break_3_mode", "df_break_cave", "df_break_lava", "df_break_rock",
@@ -7561,22 +8045,16 @@ local ALL_UI_ALIASES = {
     "df_use_platform", "df_pick_platform", "df_plat_left", "df_plat_right",
     "df_auto_trash", "df_trash_thresh", "df_pick_trash_item", "df_btn_add_trash", "df_btn_rem_trash", "df_btn_view_trash", "df_btn_reset_trash",
     "df_delay_break", "df_delay_place", "df_delay_walk", "df_delay_warp",
-    "df_mini_console", "df_console_err_only", "df_btn_open_console", "df_btn_clear_console",
-    "df_btn_refresh_bag",
+    "df_btn_view_status", "df_btn_open_console", "df_btn_clear_console", "df_btn_refresh_bag",
 }
 
 if setOnValue then
     for _, aliasName in ipairs(ALL_UI_ALIASES) do
-        pcall(setOnValue, aliasName, function(a1, a2, a3)
-            if a2 == aliasName then
-                OnValue(a1, a2, a3)
-            elseif a1 == aliasName then
-                OnValue(0, a1, a2)
-            else
-                OnValue(0, aliasName, a1)
-            end
-        end)
+        registerSingleAlias(aliasName)
     end
+    for i = 1, #(CFG.world_list or {}) do registerSingleAlias("df_wl_pick_" .. tostring(i)) end
+    for i = 1, #(CFG.storage_tool_list or {}) do registerSingleAlias("df_tl_pick_" .. tostring(i)) end
+    for i = 1, #(CFG.storage_seed_list or {}) do registerSingleAlias("df_sl_pick_" .. tostring(i)) end
 end
 
 -- Daftarkan hook onvalue (sesuai docs/hooks/index.md: addHook lalu applyHook)
@@ -7622,13 +8100,9 @@ if _G.dfDialogOnSendPacket then
     if ApplyHook then pcall(ApplyHook) end
 end
 
--- Inisialisasi awal saat script di-Run (Standar SC Plant)
-addLog("[Boren DF Dialog] Script Auto Dirt Farm (In-Game Dialog) Berhasil Dimuat!")
-if LogToConsole then
-    pcall(LogToConsole, "`5[BOREN DF] `2Script Aktif! `wKetik `c/df `watau `c/dirtfarm `wdi chat game untuk membuka Menu Form Dialog.")
-end
+addLog("[Boren DF] Native Clean UI berhasil dimuat!")
 if sendNotification then
-    pcall(sendNotification, "Boren Auto Dirt Farm Siap! Ketik /df di chat game.")
+    pcall(sendNotification, "Boren Auto Dirt Farm siap di menu Boren Store!")
 end
 
 -- Mode Native GL: Menu utama menempel resmi di kategori "Boren Store" GrowLauncher.
