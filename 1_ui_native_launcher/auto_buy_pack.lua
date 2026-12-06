@@ -2241,8 +2241,10 @@ local function initBuyPackNativeUI()
         return uiCustom:generateJSON()
     end
 
+    local uiReady = false
+
     local function rebuildBuyAndCustomTabs()
-        if not addIntoModule then return end
+        if not uiReady or not addIntoModule then return end
         local ok1, j1 = pcall(buildBuyTabJSON)
         if ok1 and j1 then pcall(addIntoModule, j1, "Auto Buy By Boren") end
         local ok3, j3 = pcall(buildCustomTabJSON)
@@ -2370,6 +2372,7 @@ local function initBuyPackNativeUI()
     end
 
     local function handleBuyPackUIValue(vtype, name, value)
+        if not uiReady then return end
         if type(vtype) == "string" and (name == nil or type(name) ~= "string" or vtype:sub(1, 3) == "bp_") then
             value = name
             name = vtype
@@ -2615,6 +2618,7 @@ local function initBuyPackNativeUI()
     if applyHook then
         pcall(applyHook)
     end
+    uiReady = true
 end
 
 local okInitBP, errInitBP = pcall(initBuyPackNativeUI)
