@@ -1667,7 +1667,8 @@ local function runBuyPackLoop()
         end
         local itemTypeCnt = math.max(1, #itemIDs)
         local estTotalItems = maxBuyCap * itemTypeCnt
-        if maxBuyCap > 200 or estTotalItems > 200 or #itemIDs > 1 or CFG.target_packs == 0 then
+        if (not STATE.warned_cap_this_run) and (maxBuyCap > 200 or estTotalItems > 200 or #itemIDs > 1 or CFG.target_packs == 0) then
+            STATE.warned_cap_this_run = true
             _BP.showWarningPopup(
                 "Peringatan Kapasitas Backpack",
                 string.format("Anda membeli '%s' (%d jenis ID terdeteksi, target %d pack) TANPA World Save / Auto Drop.\n\n1 pack dapat memberi lebih dari 1 jenis/jumlah item sehingga total item bisa melebihi 200 sebelum target selesai.\nBot akan otomatis berhenti jika backpack penuh atau item mencapai 200!", packCode, itemTypeCnt, maxBuyCap),
@@ -1904,6 +1905,7 @@ end
 local function startBuyPack()
     if STATE.running then return end
     ensureHooks()
+    STATE.warned_cap_this_run = false
     STATE.running = true
     updateStatusList()
 
@@ -2213,22 +2215,6 @@ local function initBuyPackNativeUI()
 
     local lastBtnTime = {}
 
-    local function checkWarnOver200Input()
-        local dropW = parseWorldAndDoor(CFG.drop_world, CFG.drop_door)
-        local doAutoDrop = (dropW ~= "") and (CFG.auto_drop == true)
-        if doAutoDrop then return end
-        local ids = parsePackItemIDs(CFG.pack_item_ids_text)
-        local t = math.max(0, math.floor(tonumber(CFG.target_packs) or 0))
-        local est = (t == 0) and 201 or (t * math.max(1, #ids))
-        if est > 200 or (#ids > 1 and t * #ids > 150) then
-            _BP.showWarningPopup(
-                "Warning (>200 Item)",
-                string.format("World Save belum aktif / Auto Drop OFF.\n1 pack bisa berisi %d jenis item sehingga total item berpotensi >200 sebelum target tercapai.\nBot otomatis berhenti saat backpack full!", math.max(1, #ids)),
-                "bp_warn_input200"
-            )
-        end
-    end
-
     local function applySearchQuery(newQuery, notifyIfMultiple)
         CFG.shop_search = trimStr(newQuery)
         packPage = 1
@@ -2499,7 +2485,6 @@ local function initBuyPackNativeUI()
             if n and n >= 0 then
                 CFG.target_packs = math.floor(n)
                 STATE.user_set_target = (CFG.target_packs > 0)
-                checkWarnOver200Input()
             end
         elseif name == "bp_drop_world" then
             CFG.drop_world = trimStr(value):upper()
@@ -2519,7 +2504,6 @@ local function initBuyPackNativeUI()
             if n and n >= 1 then CFG.drop_threshold = math.min(200, math.floor(n)) end
         elseif name == "bp_auto_drop" then
             CFG.auto_drop = (value == true or value == 1 or value == "true" or value == "1")
-            if not CFG.auto_drop then checkWarnOver200Input() end
         elseif name == "bp_use_gl_drop" then
             CFG.use_gl_drop = (value == true or value == 1 or value == "true" or value == "1")
         elseif name == "bp_anti_retake" then
