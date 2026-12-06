@@ -1,33 +1,27 @@
-local ok_pref, PreferencesMod = pcall(require, "Preferences")
-if not (ok_pref and PreferencesMod) then
-    ok_pref, PreferencesMod = pcall(require, "preferences")
-end
-if not (ok_pref and PreferencesMod) and Preferences then
-    ok_pref = true
-    PreferencesMod = Preferences
-end
-local ok_json, JsonMod = pcall(require, "json")
-
 local saved = nil
-if ok_pref and PreferencesMod and PreferencesMod.new then
-    local ok_inst, inst = pcall(function()
-        local p = PreferencesMod:new("boren_df_v3.json")
-        if p and p.load then pcall(p.load, p) end
-        return p
-    end)
-    if ok_inst and inst then
-        saved = inst
+local localConfigStore = {}
+local _IO = {}
+
+do
+    local ok_p, PMod = pcall(require, "Preferences")
+    if not (ok_p and PMod) then ok_p, PMod = pcall(require, "preferences") end
+    if not (ok_p and PMod) and Preferences then ok_p, PMod = true, Preferences end
+    if ok_p and PMod and PMod.new then
+        local ok_i, inst = pcall(function()
+            local p = PMod:new("boren_df_v3.json")
+            if p and p.load then pcall(p.load, p) end
+            return p
+        end)
+        if ok_i and inst then saved = inst end
     end
 end
 
--- DUAL-LAYER PERSISTENCE: Memori Cache + File Lokal (.txt)
-local localConfigStore = {}
-
-local function getNamedFilePaths(fileName)
-    local paths = {}
-    table.insert(paths, "/storage/emulated/0/Download/" .. fileName)
-    table.insert(paths, "/storage/emulated/0/Android/media/launcher.powerkuy.growlauncher/ScriptLua/" .. fileName)
-    table.insert(paths, "/storage/emulated/0/Android/data/launcher.powerkuy.growlauncher/files/ScriptLua/" .. fileName)
+function _IO.paths(fileName)
+    local paths = {
+        "/storage/emulated/0/Download/" .. fileName,
+        "/storage/emulated/0/Android/media/launcher.powerkuy.growlauncher/ScriptLua/" .. fileName,
+        "/storage/emulated/0/Android/data/launcher.powerkuy.growlauncher/files/ScriptLua/" .. fileName,
+    }
     if os and os.getenv then
         local userProfile = os.getenv("USERPROFILE")
         if userProfile and userProfile ~= "" then
@@ -38,50 +32,33 @@ local function getNamedFilePaths(fileName)
     return paths
 end
 
-local function getConfigFilePaths()
-    return getNamedFilePaths("boren_df_config.txt")
-end
-
-local function readRawConfigFile(fpath)
+function _IO.readRaw(fpath)
     if not io or not io.open then return nil end
     local ok, fh = pcall(io.open, fpath, "r")
     if ok and fh then
-        local okR, content = pcall(function()
-            local str = fh:read("*a")
-            fh:close()
-            return str
-        end)
-        if okR and type(content) == "string" then
-            return content
-        end
+        local okR, content = pcall(function() local s = fh:read("*a"); fh:close(); return s end)
+        if okR and type(content) == "string" then return content end
     end
     return nil
 end
 
-local function writeRawConfigFile(fpath, content)
+function _IO.writeRaw(fpath, content)
     if not io or not io.open then return false end
     local ok, fh = pcall(io.open, fpath, "w")
     if ok and fh then
-        local okW = pcall(function()
-            fh:write(content)
-            fh:close()
-        end)
-        return okW
+        return pcall(function() fh:write(content); fh:close() end)
     end
     return false
 end
 
-local function loadLocalStoreFromDisk()
-    local paths = getConfigFilePaths()
-    for _, p in ipairs(paths) do
-        local raw = readRawConfigFile(p)
+function _IO.loadDisk()
+    for _, p in ipairs(_IO.paths("boren_df_config.txt")) do
+        local raw = _IO.readRaw(p)
         if raw and raw ~= "" then
             for line in raw:gmatch("[^\r\n]+") do
                 local k, v = line:match("^([^=]+)=(.*)$")
                 if k then
-                    k = k:gsub("^%s+", ""):gsub("%s+$", "")
-                    v = v:gsub("^%s+", ""):gsub("%s+$", "")
-                    localConfigStore[k] = v
+                    localConfigStore[k:gsub("^%s+", ""):gsub("%s+$", "")] = v:gsub("^%s+", ""):gsub("%s+$", "")
                 end
             end
             break
@@ -89,74 +66,54 @@ local function loadLocalStoreFromDisk()
     end
 end
 
--- Muat data disk saat script di-load pertama kali
-loadLocalStoreFromDisk()
+_IO.loadDisk()
 
-local function saveLocalStoreToDisk()
+function _IO.saveDisk()
     local lines = {}
     for k, v in pairs(localConfigStore) do
         table.insert(lines, tostring(k) .. "=" .. tostring(v))
     end
     table.sort(lines)
     local outStr = table.concat(lines, "\n") .. "\n"
-
-    local paths = getConfigFilePaths()
-    for _, p in ipairs(paths) do
-        pcall(writeRawConfigFile, p, outStr)
+    for _, p in ipairs(_IO.paths("boren_df_config.txt")) do
+        pcall(_IO.writeRaw, p, outStr)
     end
-    if writeToLocal then
-        pcall(writeToLocal, "boren_df_config.txt", outStr)
-    end
+    if writeToLocal then pcall(writeToLocal, "boren_df_config.txt", outStr) end
 end
 
-local function writeNamedTxtHard(fileName, content)
-    for _, p in ipairs(getNamedFilePaths(fileName)) do
-        pcall(writeRawConfigFile, p, content)
-    end
-    if writeToLocal then
-        pcall(writeToLocal, fileName, content)
-    end
+function _IO.writeTxt(fileName, content)
+    for _, p in ipairs(_IO.paths(fileName)) do pcall(_IO.writeRaw, p, content) end
+    if writeToLocal then pcall(writeToLocal, fileName, content) end
 end
 
-local function readNamedTxtHard(fileName)
-    for _, p in ipairs(getNamedFilePaths(fileName)) do
-        local raw = readRawConfigFile(p)
+function _IO.readTxt(fileName)
+    for _, p in ipairs(_IO.paths(fileName)) do
+        local raw = _IO.readRaw(p)
         if raw and raw ~= "" then return raw end
     end
     return nil
 end
 
 local function loadPref(key, default)
-    -- 1. Cek PreferencesMod jika ada
     if saved and saved.get then
         local ok, val = pcall(function() return saved:get(key, default) end)
-        if ok and val ~= nil then
-            return val
-        end
+        if ok and val ~= nil then return val end
     end
-    -- 2. Cek localConfigStore dari file lokal
     if localConfigStore[key] ~= nil then
         local val = localConfigStore[key]
-        if type(default) == "number" then
-            return tonumber(val) or default
-        elseif type(default) == "boolean" then
-            return (val == "true" or val == "1")
-        else
-            return tostring(val)
-        end
+        if type(default) == "number" then return tonumber(val) or default
+        elseif type(default) == "boolean" then return (val == "true" or val == "1")
+        else return tostring(val) end
     end
     return default
 end
 
 local function setPref(key, val)
     if saved and saved.set then
-        pcall(function()
-            saved:set(key, val)
-            if saved.save then saved:save() end
-        end)
+        pcall(function() saved:set(key, val); if saved.save then saved:save() end end)
     end
     localConfigStore[key] = tostring(val)
-    saveLocalStoreToDisk()
+    _IO.saveDisk()
 end
 
 local function savePrefs(cfg_table)
@@ -230,42 +187,29 @@ local function savePrefs(cfg_table)
     if saved and saved.save then pcall(saved.save, saved) end
 
     -- Tulis ke file disk & hard-save daftar ke .txt terpisah
-    saveLocalStoreToDisk()
-    writeNamedTxtHard("boren_df_worlds.txt", wStr:gsub(";", "\n"))
-    writeNamedTxtHard("boren_df_tools.txt", tStr:gsub(";", "\n"))
-    writeNamedTxtHard("boren_df_seeds.txt", sStr:gsub(";", "\n"))
+    _IO.saveDisk()
+    _IO.writeTxt("boren_df_worlds.txt", wStr:gsub(";", "\n"))
+    _IO.writeTxt("boren_df_tools.txt", tStr:gsub(";", "\n"))
+    _IO.writeTxt("boren_df_seeds.txt", sStr:gsub(";", "\n"))
 end
 
--- Pure Lua JSON string escaper & encoder (fallback if json module is unavailable)
-local function escapeJsonStr(s)
-    s = tostring(s or "")
-    s = s:gsub("\\", "\\\\")
-    s = s:gsub('"', '\\"')
-    s = s:gsub("\n", "\\n")
-    s = s:gsub("\r", "\\r")
-    s = s:gsub("\t", "\\t")
+function _IO.escJson(s)
+    s = tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t")
     return '"' .. s .. '"'
 end
 
-local function encodeJsonValue(v)
+function _IO.encJson(v)
     local t = type(v)
-    if t == "string" then
-        return escapeJsonStr(v)
-    elseif t == "number" or t == "boolean" then
-        return tostring(v)
+    if t == "string" then return _IO.escJson(v)
+    elseif t == "number" or t == "boolean" then return tostring(v)
     elseif t == "table" then
-        local isArr = (#v > 0) or (next(v) == nil)
-        if isArr then
+        if (#v > 0) or (next(v) == nil) then
             local parts = {}
-            for i = 1, #v do
-                parts[i] = encodeJsonValue(v[i])
-            end
+            for i = 1, #v do parts[i] = _IO.encJson(v[i]) end
             return "[" .. table.concat(parts, ",") .. "]"
         else
             local parts = {}
-            for k, val in pairs(v) do
-                table.insert(parts, escapeJsonStr(k) .. ":" .. encodeJsonValue(val))
-            end
+            for k, val in pairs(v) do table.insert(parts, _IO.escJson(k) .. ":" .. _IO.encJson(val)) end
             return "{" .. table.concat(parts, ",") .. "}"
         end
     end
@@ -273,7 +217,7 @@ local function encodeJsonValue(v)
 end
 
 local function jsonEncode(val)
-    return encodeJsonValue(val)
+    return _IO.encJson(val)
 end
 
 -- 2. PURE LUA ITEM ID CONSTANTS & DOOR CATEGORIES
@@ -354,14 +298,6 @@ local ITEM_NAME_CACHE = {
     [3562] = "Cave Blast",
 }
 
-local DOOR_ID_PRESETS = {
-    { id = 12,   name = "Door (12)" },
-    { id = 30,   name = "Dungeon Door (30)" },
-    { id = 544,  name = "Orange Portal (544)" },
-    { id = 224,  name = "House Entrance (224)" },
-    { id = 2810, name = "Air Vent (2810)" },
-}
-
 local BLOCKER_DOOR_PRESETS = {
     { id = 2810, name = "Air Vent (2810)" },
     { id = 12,   name = "Door (12)" },
@@ -399,20 +335,6 @@ local OTHER_LOCKS = {
     [11550] = true, -- Guild Lock
 }
 
-local function isAnyLockItemID(fg)
-    fg = tonumber(fg) or 0
-    if fg <= 0 then return false end
-    if OTHER_LOCKS[fg] then return true end
-    local name = resolveItemName(fg)
-    if type(name) == "string" and name ~= "" then
-        local lower = name:lower()
-        if lower:match("%f[%a]lock%f[%A]") then
-            return true
-        end
-    end
-    return false
-end
-
 local function resolveItemName(id)
     id = tonumber(id) or 0
     if id <= 0 then return "None" end
@@ -440,6 +362,20 @@ local function resolveItemName(id)
         return ITEM_NAME_CACHE[id]
     end
     return "Item #" .. tostring(id)
+end
+
+local function isAnyLockItemID(fg)
+    fg = tonumber(fg) or 0
+    if fg <= 0 then return false end
+    if OTHER_LOCKS[fg] then return true end
+    local name = resolveItemName(fg)
+    if type(name) == "string" and name ~= "" then
+        local lower = name:lower()
+        if lower:match("%f[%a]lock%f[%A]") then
+            return true
+        end
+    end
+    return false
 end
 
 local function isDoorOrEntranceItem(id, name)
@@ -495,7 +431,7 @@ local function parseSavedWorldList()
     local list = {}
     local rawStr = loadPref("world_list_str", "")
     if type(rawStr) ~= "string" or rawStr == "" then
-        rawStr = readNamedTxtHard("boren_df_worlds.txt") or ""
+        rawStr = _IO.readTxt("boren_df_worlds.txt") or ""
     end
     if type(rawStr) == "string" and rawStr ~= "" then
         for token in rawStr:gmatch("[^;\r\n]+") do
@@ -513,9 +449,9 @@ local function parseSavedStorageList(prefKey, fallbackWorld, fallbackDoor)
     local rawStr = loadPref(prefKey, "")
     if type(rawStr) ~= "string" or rawStr == "" then
         if prefKey == "storage_tool_list_str" then
-            rawStr = readNamedTxtHard("boren_df_tools.txt") or ""
+            rawStr = _IO.readTxt("boren_df_tools.txt") or ""
         elseif prefKey == "storage_seed_list_str" then
-            rawStr = readNamedTxtHard("boren_df_seeds.txt") or ""
+            rawStr = _IO.readTxt("boren_df_seeds.txt") or ""
         end
     end
     if type(rawStr) == "string" and rawStr ~= "" then
@@ -729,7 +665,7 @@ local function persistConfig()
     savePrefs(CFG)
 end
 
-local function formatWorldListAsText(separatorChar)
+function _IO.formatWorldListAsText(separatorChar)
     local sep = separatorChar or ":"
     local lines = {}
     for _, entry in ipairs(CFG.world_list) do
@@ -787,33 +723,22 @@ local function addManualWorldsFromString(rawWorldStr, defaultDoorStr, clearExist
     return addedCount
 end
 
-local function getWorldEntryStatusTag(entry)
-    if entry and entry.done then return "DONE" end
-    if STATE.running and entry and (STATE.active_world == entry.name or entry.status == "PROSES") then
-        return "PROSES"
-    end
-    return "ANTRI"
-end
-
-local function buildWorldDisplayRows()
+updateWorldDisplayList = function()
+    if not editValue then return end
     local wList = {}
     for i, entry in ipairs(CFG.world_list) do
-        local st = getWorldEntryStatusTag(entry)
+        local st = (entry and entry.done) and "DONE" or ((STATE.running and entry and (STATE.active_world == entry.name or entry.status == "PROSES")) and "PROSES" or "ANTRI")
         local dInfo = (entry.door and entry.door ~= "") and ("Door: " .. entry.door) or "White Door"
         table.insert(wList, { string.format("%d. %s [%s]", i, entry.name, st), dInfo })
     end
     if #wList == 0 then
         table.insert(wList, { "List world masih kosong", "Ketik Nama World lalu klik + Tambah" })
     end
-    return wList
+    pcall(editValue, "df_world_display_list", jsonEncode(wList))
 end
 
-updateWorldDisplayList = function()
+updateToolStorageDisplayList = function()
     if not editValue then return end
-    pcall(editValue, "df_world_display_list", jsonEncode(buildWorldDisplayRows()))
-end
-
-local function buildToolStorageDisplayRows()
     local tList = {}
     for i, entry in ipairs(CFG.storage_tool_list or {}) do
         local dInfo = (entry.door and entry.door ~= "") and ("Door: " .. entry.door) or "White Door"
@@ -822,15 +747,11 @@ local function buildToolStorageDisplayRows()
     if #tList == 0 then
         table.insert(tList, { "Gudang Alat masih kosong", "Ketik Nama World lalu klik + Tambah" })
     end
-    return tList
+    pcall(editValue, "df_tool_storage_list", jsonEncode(tList))
 end
 
-updateToolStorageDisplayList = function()
+updateSeedStorageDisplayList = function()
     if not editValue then return end
-    pcall(editValue, "df_tool_storage_list", jsonEncode(buildToolStorageDisplayRows()))
-end
-
-local function buildSeedStorageDisplayRows()
     local sList = {}
     for i, entry in ipairs(CFG.storage_seed_list or {}) do
         local dInfo = (entry.door and entry.door ~= "") and ("Door: " .. entry.door) or "White Door"
@@ -839,12 +760,7 @@ local function buildSeedStorageDisplayRows()
     if #sList == 0 then
         table.insert(sList, { "Gudang Seed masih kosong", "Ketik Nama World lalu klik + Tambah" })
     end
-    return sList
-end
-
-updateSeedStorageDisplayList = function()
-    if not editValue then return end
-    pcall(editValue, "df_seed_storage_list", jsonEncode(buildSeedStorageDisplayRows()))
+    pcall(editValue, "df_seed_storage_list", jsonEncode(sList))
 end
 
 parseStorageBatchFromString = function(rawText)
@@ -1152,7 +1068,7 @@ end
 
 local function saveWorldListToStorage(showDialogPopup)
     persistConfig()
-    local exportTxt = formatWorldListAsText(":")
+    local exportTxt = _IO.formatWorldListAsText(":")
     local fullPath, dir, fName = resolveWorldFilePath()
     recordFileInHistory(fName)
 
@@ -1498,7 +1414,7 @@ local function logInventoryDiagnostic(idList, tag)
         tag and (" " .. tag) or "", invType, slots, table.concat(parts, ", ")))
 end
 
-local function getWorldObjectsSafe()
+getWorldObjectsSafe = function()
     local list = {}
     forEachWorldObject(function(itemid, uid, amt, px, py, obj)
         table.insert(list, obj)
@@ -1875,7 +1791,7 @@ local function sendRawAction(tx, ty, value)
     return true
 end
 
-local function getWorldObjectsSafe()
+getWorldObjectsSafe = function()
     local fn = getObjectList or getObjects
     if not fn then return nil end
     local ok, objs = pcall(fn)
@@ -3875,20 +3791,6 @@ local function getConfiguredSaveItemList()
     return list
 end
 
-local function setSaveItemListFromTable(list)
-    local parts = {}
-    local seen = {}
-    for _, id in ipairs(list) do
-        local num = tonumber(id)
-        if num and num > 0 and not seen[num] then
-            seen[num] = true
-            table.insert(parts, tostring(num))
-        end
-    end
-    CFG.save_item_list_str = table.concat(parts, ",")
-    persistConfig()
-end
-
 getConfiguredTrashItemList = function()
     local list = {}
     local seen = {}
@@ -4635,7 +4537,7 @@ end
 -- 8. WORLD SELECTION (MANUAL LIST, AUTO-ADD INPUT, OR RANDOM WORLD FINDER)
 -- ============================================================================
 
-local function generateRandomWorldName(length, useNumbers)
+function _IO.generateRandomWorldName(length, useNumbers)
     pcall(function() math.randomseed(os.time() + (getTime and getTime() or 0) + math.random(1, 999999)) end)
     local len = math.max(4, math.min(12, tonumber(length) or 6))
     local chars = useNumbers and "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" or "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -4647,7 +4549,7 @@ local function generateRandomWorldName(length, useNumbers)
     return table.concat(res):upper()
 end
 
-local function isCurrentWorldUsableForRandom()
+function _IO.isCurrentWorldUsableForRandom()
     local tiles = nil
     for retryTile = 1, 4 do
         local ok, resTiles = pcall(getTiles)
@@ -4697,7 +4599,7 @@ local function isCurrentWorldUsableForRandom()
 end
 
 -- Helper cepat khusus scan kandidat random world: warp 1x, tunggu tiles, cek kelayakan
-local function quickScanCandidateWorld(candidate)
+function _IO.quickScanCandidateWorld(candidate)
     if not candidate or candidate == "" then return false, "Nama world kosong" end
     candidate = candidate:upper():gsub("%s+", "")
 
@@ -4740,7 +4642,7 @@ local function quickScanCandidateWorld(candidate)
     safeSleep(500)
 
     -- Cek kelayakan world
-    local usable, reason = isCurrentWorldUsableForRandom()
+    local usable, reason = _IO.isCurrentWorldUsableForRandom()
     return usable, reason
 end
 
@@ -4751,16 +4653,6 @@ local function readGLString(alias, fallback)
             if ok and type(val) == "string" and val ~= "" then
                 return val
             end
-        end
-    end
-    return fallback
-end
-
-local function readGLBool(alias, fallback)
-    if getValue then
-        local ok, val = pcall(getValue, 0, alias)
-        if ok and type(val) == "boolean" then
-            return val
         end
     end
     return fallback
@@ -4794,9 +4686,11 @@ local function lookupItemIDByName(name)
             return def.id
         end
     end
-    for _, def in ipairs(ID_DOOR_PRESETS) do
-        if def.name and cleanItemName(def.name):lower():find(cleanLow, 1, true) then
-            return def.id
+    if ID_DOOR_PRESETS then
+        for _, def in ipairs(ID_DOOR_PRESETS) do
+            if def.name and cleanItemName(def.name):lower():find(cleanLow, 1, true) then
+                return def.id
+            end
         end
     end
 
@@ -4870,7 +4764,7 @@ local function resolvePickedItemID(value)
     return nil
 end
 
-local function readGLItemOrInt(alias, fallback)
+function _IO.readGLItemOrInt(alias, fallback)
     if getValue then
         for _, t in ipairs({ 1, 5, 2 }) do
             local ok, val = pcall(getValue, t, alias)
@@ -4888,7 +4782,7 @@ local function readGLItemOrInt(alias, fallback)
     return fallback
 end
 
-local function syncInputsFromGL()
+function _IO.syncInputsFromGL()
     local wIn = readGLString("df_manual_world_input", "")
     if wIn ~= "" then
         STATE.buf_world_name = wIn:upper()
@@ -4913,10 +4807,10 @@ local function syncInputsFromGL()
     if dLbl ~= "" then CFG.door_label = dLbl end
 
     -- Sinkronisasi Item Door ID & Penghalang
-    local dItemId = readGLItemOrInt("df_input_id_door", nil) or readGLItemOrInt("df_pick_id_door", nil)
+    local dItemId = _IO.readGLItemOrInt("df_input_id_door", nil) or _IO.readGLItemOrInt("df_pick_id_door", nil)
     if dItemId and dItemId > 0 then CFG.id_door_itemid = dItemId end
 
-    local bItemId = readGLItemOrInt("df_input_blocker", nil) or readGLItemOrInt("df_pick_blocker", nil)
+    local bItemId = _IO.readGLItemOrInt("df_input_blocker", nil) or _IO.readGLItemOrInt("df_pick_blocker", nil)
     if bItemId and bItemId > 0 then CFG.blocker_door_itemid = bItemId end
     -- Jangan overwrite world_mode & random_target_count dari GL jika sudah diatur via dialog / config persisten
     if editToggle then pcall(editToggle, "df_world_random", CFG.world_mode == "random") end
@@ -4925,7 +4819,7 @@ local function syncInputsFromGL()
     if wFile ~= "" then CFG.world_file_name = wFile end
 end
 
-local function countCompletedRandomWorlds()
+function _IO.countCompletedRandomWorlds()
     local cnt = 0
     for _, w in ipairs(CFG.world_list or {}) do
         if w.from_random and (w.done or w.status == "DONE") then
@@ -4935,7 +4829,7 @@ local function countCompletedRandomWorlds()
     return cnt
 end
 
-local function countTotalRandomWorldsInQueue()
+function _IO.countTotalRandomWorldsInQueue()
     local cnt = 0
     for _, w in ipairs(CFG.world_list or {}) do
         if w.from_random then
@@ -4946,7 +4840,7 @@ local function countTotalRandomWorldsInQueue()
 end
 
 local function acquireTargetWorld()
-    syncInputsFromGL()
+    _IO.syncInputsFromGL()
 
     -- Setelah Reconnect dari disconnect, prioritaskan kembali ke world yang sedang dikerjakan
     if STATE.resume_world_override and STATE.resume_world_override ~= "" then
@@ -5016,7 +4910,7 @@ local function acquireTargetWorld()
     else
         -- MODE RANDOM:
         local targetCount = math.max(1, math.floor(tonumber(CFG.random_target_count) or 5))
-        local doneCount = math.max(STATE.random_done_count or 0, countCompletedRandomWorlds())
+        local doneCount = math.max(STATE.random_done_count or 0, _IO.countCompletedRandomWorlds())
 
         -- 1. Selesaikan world yang statusnya masih 'PROSES' atau 'ANTRI' di antrean sebelum mencari baru
         for idx, entry in ipairs(CFG.world_list) do
@@ -5049,7 +4943,7 @@ local function acquireTargetWorld()
         end
 
         -- 3. Cek apakah total world random di antrean sudah mencapai targetCount
-        local totalRandom = countTotalRandomWorldsInQueue()
+        local totalRandom = _IO.countTotalRandomWorldsInQueue()
         if totalRandom >= targetCount then
             local doneMsg = string.format("Target Find Random tercapai (%d/%d world terdaftar)!", doneCount, targetCount)
             STATE.active_world = ""
@@ -5068,7 +4962,7 @@ local function acquireTargetWorld()
         while STATE.running and attempt < maxAttempts do
             if not waitIfPaused() then return nil, nil, nil end
             attempt = attempt + 1
-            local candidate = generateRandomWorldName(CFG.random_length, CFG.random_use_numbers)
+            local candidate = _IO.generateRandomWorldName(CFG.random_length, CFG.random_use_numbers)
 
             -- Cek apakah kandidat sudah pernah ada di list
             local alreadyInList = false
@@ -5081,7 +4975,7 @@ local function acquireTargetWorld()
 
             if not alreadyInList then
                 setStatus("Find Random World", string.format("Cek #%d/%d: %s (Target %d/%d)", attempt, maxAttempts, candidate, doneCount + 1, targetCount))
-                local usable, reason = quickScanCandidateWorld(candidate)
+                local usable, reason = _IO.quickScanCandidateWorld(candidate)
                 if usable then
                     addLog(string.format("`2[Find World Sukses] `wDitemukan World Kosong: %s (%s) -> Siap dibuat DF!", candidate, reason))
                     local newDoor = (CFG.use_id_door and CFG.door_id ~= "") and CFG.door_id or ""
@@ -5981,7 +5875,7 @@ local function clearWorldDirtFarm(worldName, activeDoorID, doorX, doorY)
 end
 
 -- Helper: Hitung berapa tile platform yang masih kosong (sesuai area build, exclude Security Moat)
-local function countMissingDirtPlatforms(doorX, doorY)
+function _IO.countMissingDirtPlatforms(doorX, doorY)
     local rowMinX, rowMaxX = getDFRowBounds()
     local missing = 0
     for y = 24, 52, 2 do
@@ -6010,7 +5904,7 @@ local function countMissingDirtPlatforms(doorX, doorY)
 end
 
 -- Harvest 1 pohon Dirt matang dengan validasi fg == 0 (tahan lag) lalu wajib take hasil dropnya
-local function harvestDirtTreeAt(tx, ty)
+function _IO.harvestDirtTreeAt(tx, ty)
     for round = 1, 3 do
         if not waitIfPaused() then return false end
         local ok, t = pcall(getTile, tx, ty)
@@ -6043,7 +5937,7 @@ local function harvestDirtTreeAt(tx, ty)
 end
 
 -- Stage C: Auto Plant & Harvest Dirt Seeds (Harvest Take) untuk mengumpulkan Dirt Block bahan bentuk DF
-local function farmDirtUntilEnough(worldName, activeDoorID, doorX, doorY)
+function _IO.farmDirtUntilEnough(worldName, activeDoorID, doorX, doorY)
     if not CFG.auto_farm_dirt then return true end
 
     local farmRowY = 23
@@ -6051,7 +5945,7 @@ local function farmDirtUntilEnough(worldName, activeDoorID, doorX, doorY)
     while STATE.running do
         if not waitIfPaused() then return false end
         if not ensureOnlineInWorld(worldName, activeDoorID) then return false end
-        local missing = countMissingDirtPlatforms(doorX, doorY)
+        local missing = _IO.countMissingDirtPlatforms(doorX, doorY)
         if getInvCount(ITEM.DIRT) < math.min(160, missing) then
             collectBackupDropsFromDF(ITEM.DIRT)
         end
@@ -6080,7 +5974,7 @@ local function farmDirtUntilEnough(worldName, activeDoorID, doorX, doorY)
                     local okT, t = pcall(getTile, x, farmRowY)
                     if okT and t and t.fg == ITEM.DIRT_SEED and t.readyharvest then
                         setStatus("Harvest & Take", string.format("Panen & ambil Dirt Tree di (%d, %d)", x, farmRowY))
-                        if not harvestDirtTreeAt(x, farmRowY) then
+                        if not _IO.harvestDirtTreeAt(x, farmRowY) then
                             missedTree = true
                         end
                         harvestedAny = true
@@ -6282,7 +6176,7 @@ local function placePlatformBatch3(rowY, standX, standY, missingXs)
 end
 
 -- Hitung & pasang Platform pinggir (x = 1 dan/atau x = 98) di jalur naik-turun lantai DF
-local function countMissingSidePlatforms(doorX, doorY)
+function _IO.countMissingSidePlatforms(doorX, doorY)
     if not CFG.use_platform or not (CFG.plat_left or CFG.plat_right) then return 0 end
     local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
     local edgeCols = {}
@@ -6303,7 +6197,7 @@ local function countMissingSidePlatforms(doorX, doorY)
     return missing
 end
 
-local function placeSidePlatforms(doorX, doorY)
+function _IO.placeSidePlatforms(doorX, doorY)
     if not (CFG.use_platform and (CFG.plat_left or CFG.plat_right)) then
         return true
     end
@@ -6402,7 +6296,7 @@ local function buildUpperPlatforms(worldName, activeDoorID, doorX, doorY)
                             collectBackupDropsFromDF(ITEM.DIRT)
                         end
                         if getInvCount(ITEM.DIRT) < #missingXs and CFG.auto_farm_dirt then
-                            farmDirtUntilEnough(worldName, activeDoorID, doorX, doorY)
+                            _IO.farmDirtUntilEnough(worldName, activeDoorID, doorX, doorY)
                         end
                         if getInvCount(ITEM.DIRT) > 0 then
                             local standX, standY = moveToStandAboveOrBelow(cx, y)
@@ -6454,7 +6348,7 @@ local function buildUpperPlatforms(worldName, activeDoorID, doorX, doorY)
     end
 
     -- Poin 6: Pasang Platform di jalur naik-turun pinggir (x = 1 dan/atau x = 98) di setiap lantai DF
-    if not placeSidePlatforms(doorX, doorY) then
+    if not _IO.placeSidePlatforms(doorX, doorY) then
         return false
     end
 
@@ -6463,7 +6357,7 @@ local function buildUpperPlatforms(worldName, activeDoorID, doorX, doorY)
         if not isProtectedEnclosure(x, 23, doorX, doorY) then
             local ok, t = pcall(getTile, x, 23)
             if ok and t and t.fg == ITEM.DIRT_SEED and t.readyharvest then
-                harvestDirtTreeAt(x, 23)
+                _IO.harvestDirtTreeAt(x, 23)
             end
         end
     end
@@ -6472,7 +6366,7 @@ local function buildUpperPlatforms(worldName, activeDoorID, doorX, doorY)
 end
 
 -- Poin 4: Deteksi block penghalang / troll yang merusak simetri garis DF (area atas, baris ganjil, line genap DF, & sekitar White Door/WL)
-local function findLineObstructions(doorX, doorY)
+function _IO.findLineObstructions(doorX, doorY)
     local rowMinX, rowMaxX = getDFRowBounds()
     local obs = {}
     local seen = {}
@@ -6533,8 +6427,8 @@ local function findLineObstructions(doorX, doorY)
     return obs
 end
 
-local function sweepLineObstructions(worldName, activeDoorID, doorX, doorY)
-    local obs = findLineObstructions(doorX, doorY)
+function _IO.sweepLineObstructions(worldName, activeDoorID, doorX, doorY)
+    local obs = _IO.findLineObstructions(doorX, doorY)
     if #obs == 0 then return true end
     setStatus("Bersihkan Penghalang DF", string.format("Deteksi %d block penghalang simetri DF!", #obs))
     for _, cell in ipairs(obs) do
@@ -6548,7 +6442,7 @@ local function sweepLineObstructions(worldName, activeDoorID, doorX, doorY)
 end
 
 -- Inspeksi seluruh layout DF (sisa clear break + penghalang simetri DF + platform DF yang bolong)
-local function inspectFullDFLayout(doorX, doorY)
+function _IO.inspectFullDFLayout(doorX, doorY)
     local breakLeft = 0
     local sideCols = getSideColumns()
     for _, colX in ipairs(sideCols) do
@@ -6582,19 +6476,19 @@ local function inspectFullDFLayout(doorX, doorY)
         end
     end
 
-    local obsList = findLineObstructions(doorX, doorY)
+    local obsList = _IO.findLineObstructions(doorX, doorY)
     breakLeft = breakLeft + #obsList
 
-    local platHoles = countMissingDirtPlatforms(doorX, doorY)
+    local platHoles = _IO.countMissingDirtPlatforms(doorX, doorY)
     local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
     if CFG.use_platform and getInvCount(platID) > 0 then
-        platHoles = platHoles + countMissingSidePlatforms(doorX, doorY)
+        platHoles = platHoles + _IO.countMissingSidePlatforms(doorX, doorY)
     end
     return breakLeft, platHoles
 end
 
 -- Helper Utama: Validasi apakah sebuah world sudah 100% SELESAI menjadi Dirt Farm
-local function isDFWorldCompleted(doorX, doorY)
+function _IO.isDFWorldCompleted(doorX, doorY)
     if not doorX or not doorY then
         local dx, dy = findMainDoor()
         if dx and dy then doorX, doorY = dx, dy end
@@ -6633,12 +6527,12 @@ local function isDFWorldCompleted(doorX, doorY)
     end
 
     -- 4. Validasi Platform Genap (y = 24..52 step 2) & Side Platform (x = 1 / 98)
-    local holes = countMissingDirtPlatforms(doorX, doorY)
+    local holes = _IO.countMissingDirtPlatforms(doorX, doorY)
     if holes > 0 then
         return false
     end
     local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
-    if CFG.use_platform and getInvCount(platID) > 0 and countMissingSidePlatforms(doorX, doorY) > 0 then
+    if CFG.use_platform and getInvCount(platID) > 0 and _IO.countMissingSidePlatforms(doorX, doorY) > 0 then
         return false
     end
 
@@ -6648,12 +6542,12 @@ end
 -- Stage E: Deteksi penuh apakah layout DF sudah lengkap (clear bersih + bebas block penghalang + semua platform ter-put)
 local function validateAndRepairFullDFLayout(worldName, activeDoorID, doorX, doorY)
     for cycle = 1, 3 do
-        if isDFWorldCompleted(doorX, doorY) then
+        if _IO.isDFWorldCompleted(doorX, doorY) then
             addLog("Deteksi Layout DF OK: Semua baris DF bersih & platform lengkap (0 bolong)!")
             return true
         end
 
-        local breakLeft, platHoles = inspectFullDFLayout(doorX, doorY)
+        local breakLeft, platHoles = _IO.inspectFullDFLayout(doorX, doorY)
         if breakLeft == 0 and platHoles == 0 then
             addLog("Deteksi Layout DF OK: Semua break bersih & platform rapi!")
             return true
@@ -6666,7 +6560,7 @@ local function validateAndRepairFullDFLayout(worldName, activeDoorID, doorX, doo
             if not sweepRemainingBreakTiles(worldName, activeDoorID, doorX, doorY, CFG.break_lava, true) then
                 return false
             end
-            if not sweepLineObstructions(worldName, activeDoorID, doorX, doorY) then
+            if not _IO.sweepLineObstructions(worldName, activeDoorID, doorX, doorY) then
                 return false
             end
         end
@@ -6676,7 +6570,7 @@ local function validateAndRepairFullDFLayout(worldName, activeDoorID, doorX, doo
             end
         end
     end
-    return isDFWorldCompleted(doorX, doorY)
+    return _IO.isDFWorldCompleted(doorX, doorY)
 end
 
 -- ============================================================================
@@ -6762,7 +6656,7 @@ local function processSingleWorld()
     end
 
     -- 3. Cek apakah world ini SUDAH 100% selesai menjadi Dirt Farm
-    if isDFWorldCompleted(doorX, doorY) then
+    if _IO.isDFWorldCompleted(doorX, doorY) then
         addLog("`2[Validasi DONE] `wWorld " .. worldName .. " sudah 100% SELESAI DF (Clear bersih & Platform rapi)! Melewati clearing...")
     else
         -- Jalankan alur clearing, platform building, dan repair
@@ -6822,12 +6716,12 @@ local function startAutoDF()
     ensureRuntimeHooks()
     STATE.running = true
     STATE.paused  = false
-    STATE.random_done_count = countCompletedRandomWorlds()
+    STATE.random_done_count = _IO.countCompletedRandomWorlds()
     if editToggle then pcall(editToggle, "df_run_power", true) end
     if updatePowerStatusList then pcall(updatePowerStatusList) end
 
     local okCoro, errCoro = pcall(runCoroutine, function()
-        syncInputsFromGL()
+        _IO.syncInputsFromGL()
         setStatus("Bot Berjalan", "Auto Dirt Farm by Boren Store aktif...")
         logInventoryDiagnostic({ ITEM.WORLD_LOCK, ITEM.SMALL_LOCK, ITEM.JAMMER, CFG.id_door_itemid, CFG.blocker_door_itemid }, "Start")
         applyCheatToggles()
@@ -6902,7 +6796,7 @@ updateTrashDisplayList = function()
     pcall(editValue, "df_trash_display_list", jsonEncode(tList))
 end
 
-local function updateBagDisplayList()
+function _IO.updateBagDisplayList()
     if not editValue then return end
     local bList = {}
     for _, it in ipairs(STATE.cached_inv) do
@@ -6918,7 +6812,7 @@ local function updateBagDisplayList()
     pcall(editValue, "df_bag_display_list", jsonEncode(bList))
 end
 
-local function updateLogDisplayList()
+function _IO.updateLogDisplayList()
     if not editValue then return end
     local lList = {
         { "Status: " .. tostring(STATE.current_step), tostring(STATE.status_text) },
@@ -6956,8 +6850,8 @@ refreshNativeDisplayLists = function()
     updateToolStorageDisplayList()
     updateSeedStorageDisplayList()
     updateFileInfoDisplayList()
-    updateBagDisplayList()
-    updateLogDisplayList()
+    _IO.updateBagDisplayList()
+    _IO.updateLogDisplayList()
 end
 
 local function initBorenStoreNativeUI()
@@ -7087,7 +6981,7 @@ local function buildWorldTabJSON()
                 uiWorld:addChildInputString(fw, "Target Count", tostring(CFG.random_target_count), "Target", "5", "FormatListNumbered", "df_random_target")
             end
             if uiWorld.addChildSlider then
-                uiWorld:addChildSlider(fw, "Name Length", 4, 10, CFG.random_length, 1, false, "df_random_len")
+                uiWorld:addChildSlider(fw, "Name Length", 4, 10, math.max(4, math.min(10, math.floor(tonumber(CFG.random_length) or 6))), 1, false, "df_random_len")
             end
             if uiWorld.addChildToggle then
                 uiWorld:addChildToggle(fw, "Mix Numbers", CFG.random_use_numbers, "df_random_num")
@@ -7271,7 +7165,7 @@ local function registerNativeBorenStoreUI()
                 uiLock:addChildInputString(dm, "Door Label", CFG.door_label, "Label", "DF", "Label", "df_door_label")
             end
             if uiLock.addChildSlider then
-                uiLock:addChildSlider(dm, "Tele Delay (ms)", 300, 3000, CFG.delay_tele_door or 1500, 100, false, "df_delay_tele_door")
+                uiLock:addChildSlider(dm, "Tele Delay (ms)", 300, 3000, math.max(300, math.min(3000, math.floor(tonumber(CFG.delay_tele_door) or 1500))), 100, false, "df_delay_tele_door")
             end
         end
 
@@ -7299,7 +7193,7 @@ local function registerNativeBorenStoreUI()
                 uiSetting:addChildToggle(fm, "Clear Sides", CFG.clear_sides, "df_clear_sides")
             end
             if uiSetting.addChildSlider then
-                uiSetting:addChildSlider(fm, "Side Delay (ms)", 0, 500, CFG.delay_clear_sides, 20, false, "df_delay_sides")
+                uiSetting:addChildSlider(fm, "Side Delay (ms)", 0, 500, math.max(0, math.min(500, math.floor(tonumber(CFG.delay_clear_sides) or 120))), 20, false, "df_delay_sides")
             end
             if uiSetting.addChildToggle then
                 uiSetting:addChildToggle(fm, "Break Cave BG", CFG.break_cave_bg, "df_break_cave")
@@ -7309,7 +7203,7 @@ local function registerNativeBorenStoreUI()
                 uiSetting:addChildToggle(fm, "Auto Plant Dirt", CFG.auto_farm_dirt, "df_auto_farm")
             end
             if uiSetting.addChildSlider then
-                uiSetting:addChildSlider(fm, "Max Plant Dirt", 10, 98, CFG.max_plant_dirt, 2, false, "df_max_plant_dirt")
+                uiSetting:addChildSlider(fm, "Max Plant Dirt", 10, 98, math.max(10, math.min(98, math.floor(tonumber(CFG.max_plant_dirt) or 50))), 2, false, "df_max_plant_dirt")
             end
         end
 
@@ -7341,7 +7235,7 @@ local function registerNativeBorenStoreUI()
                 uiSetting:addChildTooltip(tm, "Warning", "Menghancurkan block sampah di list saat jumlah di backpack melebihi batas.", "Error", false)
             end
             if uiSetting.addChildSlider then
-                uiSetting:addChildSlider(tm, "Trash Limit", 10, 200, CFG.trash_threshold, 10, false, "df_trash_thresh")
+                uiSetting:addChildSlider(tm, "Trash Limit", 10, 200, math.max(10, math.min(200, math.floor(tonumber(CFG.trash_threshold) or 150))), 10, false, "df_trash_thresh")
             end
             if uiSetting.addChildItemPicker then
                 uiSetting:addChildItemPicker(tm, "Trash Item", ITEM_NAME_CACHE[CFG.trash_picker_itemid] or resolveItemName(CFG.trash_picker_itemid), tostring(CFG.trash_picker_itemid), "df_pick_trash_item")
@@ -7361,7 +7255,7 @@ local function registerNativeBorenStoreUI()
                 uiSetting:addChildToggle(sm, "Auto Collect", CFG.auto_collect, "df_auto_collect")
             end
             if uiSetting.addChildSlider then
-                uiSetting:addChildSlider(sm, "Collect Range", 1, 6, CFG.collect_range, 1, false, "df_collect_range")
+                uiSetting:addChildSlider(sm, "Collect Range", 1, 6, math.max(1, math.min(6, math.floor(tonumber(CFG.collect_range) or 3))), 1, false, "df_collect_range")
             end
             if uiSetting.addChildToggle then
                 uiSetting:addChildToggle(sm, "Auto Reconnect", CFG.auto_reconnect, "df_auto_reconnect")
@@ -7369,10 +7263,10 @@ local function registerNativeBorenStoreUI()
                 uiSetting:addChildToggle(sm, "ModFly", CFG.use_modfly, "df_modfly")
             end
             if uiSetting.addChildSlider then
-                uiSetting:addChildSlider(sm, "Break Delay (ms)", 80, 400, CFG.delay_break, 10, false, "df_delay_break")
-                uiSetting:addChildSlider(sm, "Place Delay (ms)", 80, 400, CFG.delay_place, 10, false, "df_delay_place")
-                uiSetting:addChildSlider(sm, "Walk Delay (ms)", 110, 500, math.max(110, CFG.delay_walk), 10, false, "df_delay_walk")
-                uiSetting:addChildSlider(sm, "Warp Delay (ms)", 3000, 8000, CFG.delay_warp, 250, false, "df_delay_warp")
+                uiSetting:addChildSlider(sm, "Break Delay (ms)", 80, 400, math.max(80, math.min(400, math.floor(tonumber(CFG.delay_break) or 150))), 10, false, "df_delay_break")
+                uiSetting:addChildSlider(sm, "Place Delay (ms)", 80, 400, math.max(80, math.min(400, math.floor(tonumber(CFG.delay_place) or 150))), 10, false, "df_delay_place")
+                uiSetting:addChildSlider(sm, "Walk Delay (ms)", 110, 500, math.max(110, math.min(500, math.floor(tonumber(CFG.delay_walk) or 160))), 10, false, "df_delay_walk")
+                uiSetting:addChildSlider(sm, "Warp Delay (ms)", 3000, 8000, math.max(3000, math.min(8000, math.floor(tonumber(CFG.delay_warp) or 4500))), 250, false, "df_delay_warp")
             end
         end
     end
