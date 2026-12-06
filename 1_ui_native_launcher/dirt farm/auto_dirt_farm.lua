@@ -5241,28 +5241,32 @@ local function isEdgePlatformTile(tx, ty, doorX, doorY)
     if ty < 2 or ty > 52 or (ty % 2 ~= 0) then return false end
     if (not CFG.build_upper) and ty < 24 then return false end
     if isInSecurityMoat(tx, ty, doorX, doorY) then return false end
-    return (CFG.plat_left and tx == 1) or (CFG.plat_right and tx == 98)
+    local isEdgeCol = (CFG.plat_left and tx == 1) or (CFG.plat_right and tx == 98)
+    if not isEdgeCol then return false end
+    local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
+    local okT, t = pcall(getTile, tx, ty)
+    return okT and t and t.fg == platID
 end
 
 -- Helper: Kolom pinggir yang dibersihkan & batas X baris DF berdasarkan setting Platform
--- Jika use_platform == false: kiri 1 baris (x = 0) & kanan 1 baris (x = 99), baris DF penuh x = 1..98
--- Jika use_platform == true: sisi yang dipasang platform butuh 2 baris (kiri: 1,0 | kanan: 98,99)
+-- Jika use_platform == false: kiri 1 kolom (x = 0) & kanan 1 kolom (x = 99), baris DF penuh x = 1..98
+-- Jika use_platform == true: sisi yang aktif dibersihkan 2 kolom (kiri: 1,0 | kanan: 98,99) & platform dipasang di x=1 / x=98 ujung tiap row DF
 local function getSideColumns()
-    if not CFG.clear_sides then return {} end
     if not CFG.use_platform then
+        if not CFG.clear_sides then return {} end
         return { 0, 99 }
     end
     local cols = {}
     if CFG.plat_left then
         table.insert(cols, 1)
         table.insert(cols, 0)
-    else
+    elseif CFG.clear_sides then
         table.insert(cols, 0)
     end
     if CFG.plat_right then
         table.insert(cols, 98)
         table.insert(cols, 99)
-    else
+    elseif CFG.clear_sides then
         table.insert(cols, 99)
     end
     return cols
@@ -7207,21 +7211,21 @@ local function registerNativeBorenStoreUI()
             end
         end
 
-        local dlgPlat = uiSetting:addDialog("Platform Setup", "Pasang platform di sisi kiri/kanan DF", {})
+        local dlgPlat = uiSetting:addDialog("Platform Setup", "Bersihkan 2 kolom pinggir & pasang platform ujung tiap row DF", {})
         if dlgPlat and dlgPlat.menu then
             local pm = dlgPlat.menu
             if uiSetting.addChildToggle then
                 uiSetting:addChildToggle(pm, "Use Platform", CFG.use_platform, "df_use_platform")
             end
             if uiSetting.addChildTooltip then
-                uiSetting:addChildTooltip(pm, "Warning", "Memasang platform di pinggir kiri (x=1) dan/atau kanan (x=98) DF.", "Error", false)
+                uiSetting:addChildTooltip(pm, "Warning", "Sisi yang aktif dibersihkan 2 kolom ke bawah, lalu platform dipasang di ujung kiri/kanan tiap baris DF.", "Error", false)
             end
             if uiSetting.addChildItemPicker then
                 uiSetting:addChildItemPicker(pm, "Platform Item", ITEM_NAME_CACHE[CFG.platform_itemid] or resolveItemName(CFG.platform_itemid), tostring(CFG.platform_itemid), "df_pick_platform")
             end
             if uiSetting.addChildToggle then
-                uiSetting:addChildToggle(pm, "Left (x=1)", CFG.plat_left, "df_plat_left")
-                uiSetting:addChildToggle(pm, "Right (x=98)", CFG.plat_right, "df_plat_right")
+                uiSetting:addChildToggle(pm, "Left Platform", CFG.plat_left, "df_plat_left")
+                uiSetting:addChildToggle(pm, "Right Platform", CFG.plat_right, "df_plat_right")
             end
         end
 
