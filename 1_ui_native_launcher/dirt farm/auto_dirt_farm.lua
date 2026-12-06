@@ -665,6 +665,49 @@ local function persistConfig()
     savePrefs(CFG)
 end
 
+function _IO.isStorageWorld(wName)
+    local clean = tostring(wName or ""):upper():gsub("%s+", "")
+    if clean == "" or clean == "EXIT" then return false end
+    if tostring(CFG.storage_pack_world or ""):upper():gsub("%s+", "") == clean then return true end
+    if tostring(CFG.storage_seed_world or ""):upper():gsub("%s+", "") == clean then return true end
+    for _, s in ipairs(CFG.storage_tool_list or {}) do
+        if type(s) == "table" and tostring(s.name or ""):upper():gsub("%s+", "") == clean then
+            return true
+        end
+    end
+    for _, s in ipairs(CFG.storage_seed_list or {}) do
+        if type(s) == "table" and tostring(s.name or ""):upper():gsub("%s+", "") == clean then
+            return true
+        end
+    end
+    return false
+end
+
+function _IO.returnToTargetDFWorld(returnWorld, returnDoor)
+    local rw = tostring(returnWorld or ""):upper():gsub("%s+", "")
+    if rw == "" then return true end
+    if getWorldNameSafe() == rw then return true end
+    local candidates = { tostring(returnDoor or ""):gsub("%s+", "") }
+    local cfgDoor = (CFG.use_id_door and tostring(CFG.door_id or ""):gsub("%s+", "")) or ""
+    if cfgDoor ~= "" and cfgDoor ~= candidates[1] then
+        table.insert(candidates, cfgDoor)
+    end
+    if candidates[1] ~= "" then
+        table.insert(candidates, "")
+    end
+    for _, d in ipairs(candidates) do
+        if not STATE.running then return false end
+        setStatus("Kembali ke DF", "Menuju " .. rw .. (d ~= "" and ("|" .. d) or ""))
+        if warpTo(rw, d) and getWorldNameSafe() == rw then
+            waitForWorldTiles(4000)
+            safeSleep(600)
+            return true
+        end
+    end
+    addLog("`4[Safety Guard] `wGagal kembali ke world DF (" .. rw .. "), saat ini berada di " .. tostring(getWorldNameSafe()) .. "! Menahan aksi agar Storage aman.")
+    return false
+end
+
 function _IO.formatWorldListAsText(separatorChar)
     local sep = separatorChar or ":"
     local lines = {}
@@ -4078,13 +4121,13 @@ local function saveSeedsToStorage(returnWorld, returnDoor, forceAll)
     -- 2. Simpan item non-DirtSeed (atau semua item saat forceAll=true) ke World Storage Seed (multi-world support)
     if #storageBatch > 0 and hasStorageWorld then
         local function restoreAndReturn()
-            if returnWorld and returnWorld ~= "" and getWorldNameSafe() ~= returnWorld then
-                setStatus("Kembali ke DF", "Menuju " .. returnWorld)
-                warpTo(returnWorld, returnDoor or "")
-                safeSleep(1000)
+            local okBack = true
+            if returnWorld and returnWorld ~= "" and getWorldNameSafe() ~= returnWorld:upper() then
+                okBack = _IO.returnToTargetDFWorld(returnWorld, returnDoor or "")
             end
             STATE.saving_storage = false
             setAutoCollectActive(CFG.auto_collect)
+            return okBack
         end
 
         local allDropped = false
@@ -4126,7 +4169,8 @@ local function saveSeedsToStorage(returnWorld, returnDoor, forceAll)
             end
         end
 
-        restoreAndReturn()
+        local returnedOK = restoreAndReturn()
+        if not returnedOK then return false end
         return allDropped
     end
 
@@ -4516,21 +4560,22 @@ local function ensureToolsFromStorage(existingSec, returnWorld, returnDoor)
             "Request Stok Alat",
             "Request: Kurang " .. afterStr .. " di Storage Alat!" .. hint
         )
+        local returnedOK = true
         if returnWorld and returnWorld ~= "" then
-            warpTo(returnWorld, returnDoor or "")
-            safeSleep(1000)
+            returnedOK = _IO.returnToTargetDFWorld(returnWorld, returnDoor or "")
         end
+        if not returnedOK then return false end
         return true
     end
 
+    local returnedOK = true
     if returnWorld and returnWorld ~= "" then
-        warpTo(returnWorld, returnDoor or "")
-        safeSleep(1000)
+        returnedOK = _IO.returnToTargetDFWorld(returnWorld, returnDoor or "")
     end
     -- Pulihkan Auto Collect HANYA SETELAH keluar dari Storage Alat agar sisa alat tidak terhisap kembali
     STATE.saving_storage = false
     setAutoCollectActive(CFG.auto_collect)
-    return true
+    return returnedOK
 end
 
 -- ============================================================================
@@ -4842,46 +4887,53 @@ end
 local function acquireTargetWorld()
     _IO.syncInputsFromGL()
 
-    -- Setelah Reconnect dari disconnect, prioritaskan kembali ke world yang sedang dikerjakan
+    -- Setelah Reconnect dari disconnect, prioritaskan kembali ke world yang sedang dikerjakan (JANGAN pernah ke Storage)
     if STATE.resume_world_override and STATE.resume_world_override ~= "" then
         local rw = STATE.resume_world_override
         local rd = STATE.resume_door_override or ""
         STATE.resume_world_override = nil
         STATE.resume_door_override = nil
-        STATE.active_world = rw
-        STATE.active_door = rd
-        local mIdx = nil
-        for idx, entry in ipairs(CFG.world_list) do
-            if entry.name:upper() == rw:upper() and (not entry.done) then
-                mIdx = idx
-                break
+        if not _IO.isStorageWorld(rw) then
+            STATE.active_world = rw
+            STATE.active_door = rd
+            local mIdx = nil
+            for idx, entry in ipairs(CFG.world_list) do
+                if entry.name:upper() == rw:upper() and (not entry.done) then
+                    mIdx = idx
+                    break
+                end
             end
+            if getWorldNameSafe() ~= rw:upper() then
+                if not warpTo(rw, rd) then
+                    return nil, nil, nil
+                end
+                waitForWorldTiles(4000)
+                safeSleep(800)
+            end
+            if getWorldNameSafe() == rw:upper() then
+                return rw, rd, mIdx
+            end
+            return nil, nil, nil
         end
-        if getWorldNameSafe() ~= rw then
-            warpTo(rw, rd)
-            waitForWorldTiles(4000)
-            safeSleep(800)
-        end
-        return rw, rd, mIdx
     end
 
     if CFG.world_mode == "manual" then
         local hasPending = false
         for _, entry in ipairs(CFG.world_list) do
-            if not entry.done and entry.status ~= "DONE" then
+            if not entry.done and entry.status ~= "DONE" and not _IO.isStorageWorld(entry.name) then
                 hasPending = true
                 break
             end
         end
 
         -- Jika list world masih kosong tapi ada input manual di buffer
-        if #CFG.world_list == 0 and STATE.buf_world_name ~= "" then
+        if #CFG.world_list == 0 and STATE.buf_world_name ~= "" and not _IO.isStorageWorld(STATE.buf_world_name) then
             addManualWorldsFromString(STATE.buf_world_name, STATE.buf_world_door, false)
             hasPending = (#CFG.world_list > 0)
         end
 
         for idx, entry in ipairs(CFG.world_list) do
-            if not entry.done and entry.status ~= "DONE" then
+            if not entry.done and entry.status ~= "DONE" and not _IO.isStorageWorld(entry.name) then
                 entry.status = "PROSES"
                 STATE.active_world = entry.name
                 STATE.active_door = entry.door or ""
@@ -4893,6 +4945,10 @@ local function acquireTargetWorld()
                 end
                 waitForWorldTiles(4000)
                 safeSleep(800)
+                if getWorldNameSafe() ~= entry.name:upper() then
+                    addLog("`4[Safety Guard] `wGagal masuk ke target DF " .. entry.name .. " (saat ini: " .. getWorldNameSafe() .. ").")
+                    return nil, nil, nil
+                end
                 if updateWorldDisplayList then pcall(updateWorldDisplayList) end
                 return entry.name, entry.door, idx
             end
@@ -4914,7 +4970,7 @@ local function acquireTargetWorld()
 
         -- 1. Selesaikan world yang statusnya masih 'PROSES' atau 'ANTRI' di antrean sebelum mencari baru
         for idx, entry in ipairs(CFG.world_list) do
-            if (not entry.done) and entry.status ~= "DONE" then
+            if (not entry.done) and entry.status ~= "DONE" and not _IO.isStorageWorld(entry.name) then
                 entry.status = "PROSES"
                 STATE.active_world = entry.name
                 STATE.active_door = entry.door or ""
@@ -4926,6 +4982,10 @@ local function acquireTargetWorld()
                 end
                 waitForWorldTiles(math.max(4500, tonumber(CFG.delay_warp) or 4500))
                 safeSleep(800)
+                if getWorldNameSafe() ~= entry.name:upper() then
+                    addLog("`4[Safety Guard] `wGagal masuk ke target DF " .. entry.name .. " (saat ini: " .. getWorldNameSafe() .. ").")
+                    return nil, nil, nil
+                end
                 if updateWorldDisplayList then pcall(updateWorldDisplayList) end
                 return entry.name, entry.door, idx
             end
@@ -5668,6 +5728,10 @@ end
 
 -- Stage B: Clear Side Columns (x = 0,99 bila platform false; 2 kolom bila platform aktif) and Alternating Rows (Mode 1 Tile / Mode 3 Tile)
 local function clearWorldDirtFarm(worldName, activeDoorID, doorX, doorY)
+    if _IO.isStorageWorld(getWorldNameSafe()) or (worldName and worldName ~= "" and getWorldNameSafe() ~= worldName:upper()) then
+        addLog("`4[Safety Guard] `wDicegah clear di Storage/world salah (" .. tostring(getWorldNameSafe()) .. " != " .. tostring(worldName) .. ").")
+        return false
+    end
     if isDFOddClearAlreadyDone(doorX, doorY) then
         -- Desain DF clear sudah terbentuk (seperti Gambar 2): tidak perlu buang waktu clear sisa Rock di platform, langsung lanjut Plant/Harvest & Place DF!
         addLog("Desain DF sudah terbentuk! Skip clear sisa Rock & langsung lanjut place DF...")
@@ -6238,6 +6302,10 @@ end
 
 -- Stage D: Susun Platform Dirt Atas (y = 22..2), Perbaiki Bawah (y = 24..52), Put 3 Tile dari Atas/Bawah & Validasi Ulang
 local function buildUpperPlatforms(worldName, activeDoorID, doorX, doorY)
+    if _IO.isStorageWorld(getWorldNameSafe()) or (worldName and worldName ~= "" and getWorldNameSafe() ~= worldName:upper()) then
+        addLog("`4[Safety Guard] `wDicegah build DF di Storage/world salah (" .. tostring(getWorldNameSafe()) .. " != " .. tostring(worldName) .. ").")
+        return false
+    end
     local rowsToBuild = {}
     for y = 24, 52, 2 do
         table.insert(rowsToBuild, y)
@@ -6584,15 +6652,19 @@ end
 local function processSingleWorld()
     -- 1. Masuk ke World Target dulu untuk mengecek apakah Lock/Jammer sudah terpasang!
     local worldName, worldDoor, manualIdx = acquireTargetWorld()
-    if not worldName then
+    if not worldName or _IO.isStorageWorld(worldName) then
         return false
     end
 
-    -- Pastikan bot benar-benar berada di worldName
-    if getWorldNameSafe() ~= worldName then
-        warpTo(worldName, worldDoor or "")
-        waitForWorldTiles(4000)
-        safeSleep(800)
+    -- Pastikan bot benar-benar berada di worldName & BUKAN Storage
+    if getWorldNameSafe() ~= worldName:upper() then
+        if not _IO.returnToTargetDFWorld(worldName, worldDoor or "") then
+            return false
+        end
+    end
+    if _IO.isStorageWorld(getWorldNameSafe()) or getWorldNameSafe() ~= worldName:upper() then
+        addLog("`4[Safety Guard] `wSaat ini berada di " .. tostring(getWorldNameSafe()) .. ", bukan target DF " .. tostring(worldName) .. "!")
+        return false
     end
 
     STATE.current_world = worldName
@@ -6640,14 +6712,20 @@ local function processSingleWorld()
             activeDoorID = checkAndConfigureDoorID()
         end
     else
-        -- Ambil alat yang kurang saja dari Storage Alat, lalu kembali ke world DF
+        -- Ambil alat yang kurang saja dari Storage Alat, lalu WAJIB kembali ke world DF target
         if not ensureToolsFromStorage(secState, worldName, worldDoor) then
             return false
         end
+        if getWorldNameSafe() ~= worldName:upper() or _IO.isStorageWorld(getWorldNameSafe()) then
+            addLog("`4[Safety Guard] `wBelum kembali ke target DF " .. tostring(worldName) .. " setelah ambil alat! Membatalkan setup di " .. tostring(getWorldNameSafe()))
+            return false
+        end
+        waitForWorldTiles(4000)
         doorX, doorY = findMainDoor()
         if not doorX or not doorY then
             return false
         end
+        secState = inspectWorldSecurityState(doorX, doorY)
         activeDoorID = setupWorldLocks(doorX, doorY, secState)
         if activeDoorID == "" then
             activeDoorID = worldDoor or ""
