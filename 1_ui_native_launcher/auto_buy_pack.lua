@@ -1,49 +1,99 @@
---[[
-    Auto Buy By Boren - Auto Buy Pack & Anti-Retake World Drop (GrowLauncher Android/PC)
-    Fitur:
-    1. Pencarian pack langsung dari List Debug (tanpa buka/render Shop).
-       Nama pack, nama debug (Pack ID), harga gems, dan seluruh ID item isi pack otomatis terisi.
-    2. Mendukung Price (harga 1 pack) & How Many (target pack, 0 = sampai gems habis).
-    3. Auto Buy langsung via packet (action|buy\nitem|<debug_name>\n) di World Save + Drop Anti-Take.
-]]
+local _BP = {}
+local PREF_STORE = nil
+local LOCAL_CFG_STORE = {}
 
--- ============================================================================
--- 1. SAFE HELPERS & JSON / PREFERENCES
--- ============================================================================
-local function loadPrefsObj()
+do
     if Preferences and Preferences.new then
         local ok, p = pcall(function() return Preferences:new("boren_buy_pack.json") end)
-        if ok and p then return p end
+        if ok and p then PREF_STORE = p end
     end
-    local okReq, PrefMod = pcall(require, "Preferences")
-    if okReq and PrefMod and PrefMod.new then
-        local ok, p = pcall(function() return PrefMod:new("boren_buy_pack.json") end)
-        if ok and p then return p end
+    if not PREF_STORE then
+        local okReq, PrefMod = pcall(require, "Preferences")
+        if okReq and PrefMod and PrefMod.new then
+            local ok, p = pcall(function() return PrefMod:new("boren_buy_pack.json") end)
+            if ok and p then PREF_STORE = p end
+        end
     end
-    return nil
 end
 
-local PREF_STORE = loadPrefsObj()
+local function getConfigTxtPaths()
+    local paths = {
+        "/storage/emulated/0/Download/boren_bp_config.txt",
+        "/storage/emulated/0/Android/media/launcher.powerkuy.growlauncher/ScriptLua/boren_bp_config.txt",
+        "/storage/emulated/0/Android/data/launcher.powerkuy.growlauncher/files/ScriptLua/boren_bp_config.txt",
+    }
+    if os and os.getenv then
+        local up = os.getenv("USERPROFILE")
+        if up and up ~= "" then
+            table.insert(paths, up:gsub("\\", "/") .. "/Downloads/boren_bp_config.txt")
+        end
+    end
+    table.insert(paths, "boren_bp_config.txt")
+    return paths
+end
+
+do
+    if io and io.open then
+        for _, p in ipairs(getConfigTxtPaths()) do
+            local ok, fh = pcall(io.open, p, "r")
+            if ok and fh then
+                local okR, raw = pcall(function() local s = fh:read("*a"); fh:close(); return s end)
+                if okR and type(raw) == "string" and raw ~= "" then
+                    for line in raw:gmatch("[^\r\n]+") do
+                        local k, v = line:match("^([^=]+)=(.*)$")
+                        if k then
+                            LOCAL_CFG_STORE[k:gsub("^%s+", ""):gsub("%s+$", "")] = v:gsub("^%s+", ""):gsub("%s+$", "")
+                        end
+                    end
+                    break
+                end
+            end
+        end
+    end
+end
 
 local function loadPref(key, defaultVal)
     if PREF_STORE and PREF_STORE.get then
         local ok, val = pcall(function() return PREF_STORE:get(key, defaultVal) end)
         if ok and val ~= nil then return val end
     end
+    if LOCAL_CFG_STORE[key] ~= nil then
+        local raw = LOCAL_CFG_STORE[key]
+        if type(defaultVal) == "number" then return tonumber(raw) or defaultVal
+        elseif type(defaultVal) == "boolean" then return (raw == "true" or raw == "1")
+        else return tostring(raw) end
+    end
     return defaultVal
 end
 
 local function savePrefs(cfg)
-    if not (PREF_STORE and PREF_STORE.set) then return end
     for k, v in pairs(cfg) do
         local tv = type(v)
         if tv == "string" or tv == "number" or tv == "boolean" then
-            pcall(function() PREF_STORE:set(k, v) end)
+            LOCAL_CFG_STORE[k] = tostring(v)
+            if PREF_STORE and PREF_STORE.set then
+                pcall(function() PREF_STORE:set(k, v) end)
+            end
         end
     end
-    if PREF_STORE.save then
+    if PREF_STORE and PREF_STORE.save then
         pcall(function() PREF_STORE:save() end)
     end
+    local lines = {}
+    for k, v in pairs(LOCAL_CFG_STORE) do
+        table.insert(lines, tostring(k) .. "=" .. tostring(v))
+    end
+    table.sort(lines)
+    local outStr = table.concat(lines, "\n") .. "\n"
+    if io and io.open then
+        for _, p in ipairs(getConfigTxtPaths()) do
+            local ok, fh = pcall(io.open, p, "w")
+            if ok and fh then
+                pcall(function() fh:write(outStr); fh:close() end)
+            end
+        end
+    end
+    if writeToLocal then pcall(writeToLocal, "boren_bp_config.txt", outStr) end
 end
 
 local function escapeJsonStr(s)
@@ -430,6 +480,37 @@ local function notifyUser(msg)
     elseif sendNotification then
         pcall(sendNotification, msg)
     end
+end
+
+function _BP.showWarningPopup(title, msg, alias)
+    local t = tostring(title or "Warning")
+    local m = tostring(msg or "")
+    notifyUser(m)
+    if sendDialog then
+        pcall(sendDialog, {
+            title = t,
+            alias = tostring(alias or "bp_warning_pop"),
+            message = m,
+        })
+    end
+end
+
+function _BP.hasAnyInvAt200(beforeSnap, trackedIDs)
+    if not getInventory then return false, nil end
+    local snap = snapshotInventory()
+    for _, id in ipairs(trackedIDs or {}) do
+        if (snap[id] or 0) >= 200 then
+            return true, id
+        end
+    end
+    if type(beforeSnap) == "table" then
+        for id, amt in pairs(snap) do
+            if amt >= 200 and (beforeSnap[id] or 0) < amt then
+                return true, id
+            end
+        end
+    end
+    return false, nil
 end
 
 local function logMsg(msg)
@@ -929,56 +1010,30 @@ local function findBestPackMatch(rawInput)
     return filtered[1]
 end
 
+-- Legacy GT dialog helper replaced with Clean Native UI sendDialog popups
 local function openPackPickerDialog(queryStr, pageOverride)
     if queryStr ~= nil then
         CFG.shop_search = trimStr(queryStr)
         savePrefs(CFG)
     end
     local items = buildFilteredPackList(CFG.shop_search)
-    STATE.last_dialog_items = items
-
-    local perPage = 15
-    local totalPages = math.max(1, math.ceil(#items / perPage))
-    local page = tonumber(pageOverride) or 1
-    if page < 1 then page = 1 end
-    if page > totalPages then page = totalPages end
-    STATE.dialog_page = page
-
-    if growtopia and growtopia.sendDialog then
-        local lines = {
-            "set_default_color|`o",
-            "add_label_with_icon|big|`wAuto Buy By Boren - Cari Pack``|left|112|",
-            string.format("add_textbox|`oList Debug: `2%d`o pack | Ditemukan: `2%d`o | Hal `w%d/%d`o.|left|", #PACK_CATALOG, #items, page, totalPages),
-            "add_spacer|small|",
-            string.format("add_text_input|shop_q|Cari Nama Pack:|%s|32|", sanitizeDialogText(CFG.shop_search or "")),
-            "add_button|shop_search|`2Cari|noflags|0|0|",
-            "add_button|shop_clear_q|`9Tampilkan Semua|noflags|0|0|",
-            "add_spacer|small|",
-        }
-        if #items == 0 then
-            table.insert(lines, "add_textbox|`4Tidak ada pack cocok dengan kata pencarianmu.|left|")
-        else
-            local startIdx = (page - 1) * perPage + 1
-            local endIdx = math.min(#items, startIdx + perPage - 1)
-            for i = startIdx, endIdx do
-                local it = items[i]
-                local priceTxt = (tonumber(it.price) or 0) > 0 and (tostring(it.price) .. " Gems") or "Gratis/Store"
-                table.insert(lines, string.format("add_button|shop_pick_%d|`w%s (`5%s`w) [`2%s`w]|noflags|0|0|", i, sanitizeDialogText(it.title), priceTxt, sanitizeDialogText(it.code)))
-            end
-            if totalPages > 1 then
-                if page > 1 then
-                    table.insert(lines, "add_button|shop_page_prev|`6<< Sebelumnya|noflags|0|0|")
-                end
-                if page < totalPages then
-                    table.insert(lines, "add_button|shop_page_next|`6Berikutnya >>|noflags|0|0|")
-                end
-            end
-        end
-        table.insert(lines, "end_dialog|boren_shop_browser|Tutup||")
-        pcall(growtopia.sendDialog, table.concat(lines, "\n"))
-        return true
+    local lines = {}
+    local limit = math.min(25, #items)
+    for i = 1, limit do
+        local it = items[i]
+        local pTxt = (tonumber(it.price) or 0) > 0 and (tostring(it.price) .. "g") or "Store"
+        table.insert(lines, string.format("%d. %s [%s] (%s | ID: %s)", i, sanitizeDialogText(it.title), sanitizeDialogText(it.code), pTxt, it.ids ~= "" and it.ids or "Auto"))
     end
-    return false
+    local msg = (#lines > 0) and table.concat(lines, "\n") or ("Tidak ada pack cocok untuk: " .. tostring(CFG.shop_search))
+    if #items > limit then
+        msg = msg .. string.format("\n\n...dan %d pack lainnya. Ketik kata lebih spesifik di Search Pack.", #items - limit)
+    end
+    if sendDialog then
+        pcall(sendDialog, { title = string.format("Search Results (%d)", #items), alias = "bp_search_live_pop", message = msg })
+    else
+        notifyUser(string.format("Ditemukan %d pack.", #items))
+    end
+    return true
 end
 
 -- ============================================================================
@@ -1175,11 +1230,11 @@ local function onVariantHook(var, pkt)
             STATE.last_store_msg = cleanMsg
             logMsg("Hasil Beli Store: " .. cleanMsg)
         end
-        if low:find("not enough gems") or low:find("don't have enough gems") or low:find("insufficient gems") then
+        if low:find("not enough gems") or low:find("don't have enough gems") or low:find("insufficient gems") or low:find("need more gems") then
             STATE.no_gems_flag = true
-        elseif low:find("backpack is full") or low:find("inventory is full") or low:find("can't carry") then
+        elseif low:find("backpack is full") or low:find("inventory is full") or low:find("can't carry") or low:find("not enough space") or low:find("more space") then
             STATE.backpack_full_flag = true
-        elseif low:find("unknown item") or low:find("cannot purchase") or low:find("not available") then
+        elseif low:find("unknown item") or low:find("cannot purchase") or low:find("not available") or low:find("invalid item") then
             STATE.unknown_pack_flag = true
         elseif low:find("purchased") or low:find("bought") or low:find("success") then
             STATE.buy_server_confirmed = true
@@ -1189,13 +1244,13 @@ local function onVariantHook(var, pkt)
         end
     elseif v1Low == "onconsolemessage" or v1Low == "ontextoverlay" then
         local cleanMsg = trimStr(payload:gsub("`.", ""))
-        if STATE.running and cleanMsg ~= "" and (low:find("gem") or low:find("buy") or low:find("pack") or low:find("store") or low:find("wait") or low:find("full") or low:find("unknown") or low:find("bought") or low:find("purchased")) then
+        if STATE.running and cleanMsg ~= "" and (low:find("gem") or low:find("buy") or low:find("pack") or low:find("store") or low:find("wait") or low:find("full") or low:find("space") or low:find("unknown") or low:find("bought") or low:find("purchased")) then
             STATE.last_store_msg = cleanMsg
             logMsg("Server: " .. cleanMsg)
         end
-        if low:find("not enough gems") or low:find("don't have enough gems") or low:find("insufficient gems") then
+        if low:find("not enough gems") or low:find("don't have enough gems") or low:find("insufficient gems") or low:find("need more gems") then
             STATE.no_gems_flag = true
-        elseif low:find("backpack is full") or low:find("inventory is full") or low:find("can't carry any more") then
+        elseif low:find("backpack is full") or low:find("inventory is full") or low:find("can't carry") or low:find("not enough space") then
             STATE.backpack_full_flag = true
         elseif low:find("unknown item") or low:find("cannot purchase") or low:find("not available") then
             STATE.unknown_pack_flag = true
@@ -1238,42 +1293,6 @@ local function onVariantHook(var, pkt)
 end
 
 local function onSendPacketHook(ptype, pktStr)
-    if type(pktStr) ~= "string" then
-        if type(ptype) == "string" then
-            pktStr = ptype
-        else
-            return false
-        end
-    end
-
-    if pktStr:find("dialog_name|boren_shop_browser", 1, true) then
-        local btn = pktStr:match("buttonClicked|([^\n|\r]+)") or ""
-        local qIn = pktStr:match("shop_q|([^\n|\r]*)")
-        if btn == "shop_clear_q" then
-            CFG.shop_search = ""
-            if editValue then pcall(editValue, "bp_shop_search", "") end
-            savePrefs(CFG)
-            updatePackResultsList()
-            openPackPickerDialog("", 1)
-        elseif btn == "shop_page_prev" then
-            openPackPickerDialog(CFG.shop_search, (STATE.dialog_page or 1) - 1)
-        elseif btn == "shop_page_next" then
-            openPackPickerDialog(CFG.shop_search, (STATE.dialog_page or 1) + 1)
-        elseif btn:sub(1, 10) == "shop_pick_" then
-            local pidx = tonumber(btn:sub(11))
-            local picked = pidx and STATE.last_dialog_items[pidx]
-            if picked then
-                applySelectedPack(picked)
-            end
-        elseif btn == "shop_search" or qIn ~= nil then
-            CFG.shop_search = trimStr(qIn or CFG.shop_search)
-            if editValue then pcall(editValue, "bp_shop_search", CFG.shop_search) end
-            savePrefs(CFG)
-            updatePackResultsList()
-            openPackPickerDialog(CFG.shop_search, 1)
-        end
-        return true
-    end
     return false
 end
 
@@ -1608,7 +1627,7 @@ local function runBuyPackLoop()
     end
     if packCode == "" then
         setStatus("Error Input", "Cari & pilih pack dulu!")
-        notifyUser("Cari & pilih pack dulu!")
+        _BP.showWarningPopup("Warning", "Cari & pilih pack (atau isi Debug Pack) terlebih dahulu sebelum mulai!", "bp_err_input_pop")
         return
     end
 
@@ -1646,6 +1665,15 @@ local function runBuyPackLoop()
         if maxBuyCap <= 0 or maxBuyCap > 200 then
             maxBuyCap = 200
         end
+        local itemTypeCnt = math.max(1, #itemIDs)
+        local estTotalItems = maxBuyCap * itemTypeCnt
+        if maxBuyCap > 200 or estTotalItems > 200 or #itemIDs > 1 or CFG.target_packs == 0 then
+            _BP.showWarningPopup(
+                "Peringatan Kapasitas Backpack",
+                string.format("Anda membeli '%s' (%d jenis ID terdeteksi, target %d pack) TANPA World Save / Auto Drop.\n\n1 pack dapat memberi lebih dari 1 jenis/jumlah item sehingga total item bisa melebihi 200 sebelum target selesai.\nBot akan otomatis berhenti jika backpack penuh atau item mencapai 200!", packCode, itemTypeCnt, maxBuyCap),
+                "bp_warn_cap_pop"
+            )
+        end
     end
 
     STATE.packs_bought         = 0
@@ -1673,6 +1701,7 @@ local function runBuyPackLoop()
         if getCurrentWorldSafe() ~= dropW or dropD ~= "" then
             if not warpToWorld(dropW, dropD, true) then
                 setStatus("Gagal Warp Save", "Gagal masuk ke World Save " .. dropW)
+                _BP.showWarningPopup("Gagal Masuk World Save", "Gagal warp ke World Save '" .. dropW .. "'. Periksa nama world & Door ID!", "bp_err_warp_pop")
                 applyDropCollectGuard(false)
                 return
             end
@@ -1715,18 +1744,23 @@ local function runBuyPackLoop()
             elseif CFG.pack_price > 0 and getGems and (function()
                 local okG, curGems = pcall(getGems)
                 if okG and type(curGems) == "number" and curGems < CFG.pack_price then
-                    setStatus("Gems Habis", string.format("Sisa gems (%d) < harga pack (%d).", curGems, CFG.pack_price))
+                    local gMsg = string.format("Gems habis! Sisa gems (%d) < harga pack (%d).", curGems, CFG.pack_price)
+                    setStatus("Gems Habis", gMsg)
+                    _BP.showWarningPopup("Gems Habis", gMsg .. "\nTotal pack dibeli: " .. tostring(STATE.packs_bought), "bp_no_gems_pop")
                     return true
                 end
                 return false
             end)() then
                 break
             elseif STATE.no_gems_flag then
-                setStatus("Gems Habis", "Server melaporkan gems tidak cukup.")
+                local gMsg = "Gems tidak cukup / habis menurut respon server."
+                setStatus("Gems Habis", gMsg)
+                _BP.showWarningPopup("Gems Habis", gMsg .. "\nTotal pack dibeli: " .. tostring(STATE.packs_bought), "bp_no_gems_pop")
                 break
             elseif STATE.unknown_pack_flag then
-                setStatus("Pack Tidak Valid", "Kode debug '" .. packCode .. "' ditolak server!")
-                notifyUser("Kode pack ditolak server: " .. packCode)
+                local uMsg = "Kode debug '" .. packCode .. "' ditolak server!"
+                setStatus("Pack Tidak Valid", uMsg)
+                _BP.showWarningPopup("Pembelian Gagal", uMsg, "bp_bad_pack_pop")
                 break
             else
                 local checkThresh = nil
@@ -1734,18 +1768,28 @@ local function runBuyPackLoop()
                     checkThresh = 200
                 end
                 local needDrop, fullId = hasReachedDropThreshold(itemIDs, checkThresh)
-                if STATE.backpack_full_flag or needDrop then
+                local any200, any200Id = false, nil
+                if not doAutoDrop then
+                    any200, any200Id = _BP.hasAnyInvAt200(lastBeforeInv, itemIDs)
+                end
+                if STATE.backpack_full_flag or needDrop or any200 then
                     STATE.backpack_full_flag = false
+                    local hitId = fullId or any200Id
                     if doAutoDrop then
                         if CFG.anti_retake then applyDropCollectGuard(true) end
-                        setStatus("Drop Item", fullId and (getItemNameSafe(fullId) .. " mencapai batas drop, drop di " .. dropW) or "Tas penuh, drop di " .. dropW)
+                        setStatus("Drop Item", hitId and (getItemNameSafe(hitId) .. " mencapai batas drop, drop di " .. dropW) or "Tas penuh, drop di " .. dropW)
                         if not dropPackItemsToWorld(itemIDs) then
+                            _BP.showWarningPopup("Gagal Drop", "Gagal drop item ke World Save '" .. dropW .. "' (tile penuh / gagal warp). Pembelian dihentikan!", "bp_err_drop_pop")
                             break
                         end
                         -- Tetap kunci anti-take setelah drop untuk siklus pembelian berikutnya!
                         if CFG.anti_retake then applyDropCollectGuard(true) end
                     else
-                        setStatus("Batas Tas (200)", "Tas penuh / mencapai 200 item (Auto Drop nonaktif / tanpa World Save).")
+                        local fullMsg = hitId
+                            and ("Backpack penuh / item " .. getItemNameSafe(hitId) .. " mencapai 200 (tanpa World Save / Auto Drop OFF). Pembelian dihentikan otomatis!")
+                            or "Backpack penuh (tanpa World Save / Auto Drop OFF). Pembelian dihentikan otomatis!"
+                        setStatus("Backpack Full", fullMsg)
+                        _BP.showWarningPopup("Backpack Full", fullMsg .. "\nPack dibeli: " .. tostring(STATE.packs_bought), "bp_full_stop_pop")
                         break
                     end
                 else
@@ -1819,7 +1863,7 @@ local function runBuyPackLoop()
                         if consecutiveBuyFails >= 4 then
                             local errTxt = (STATE.last_store_msg ~= "") and STATE.last_store_msg or ("Store tidak merespon kode '" .. packCode .. "'")
                             setStatus("Gagal Beli Pack", errTxt)
-                            notifyUser("Gagal beli pack: " .. errTxt)
+                            _BP.showWarningPopup("Pembelian Gagal", "Gagal beli pack '" .. packCode .. "':\n" .. errTxt, "bp_fail_buy_pop")
                             break
                         else
                             safeSleep(600)
@@ -1867,7 +1911,7 @@ local function startBuyPack()
         local ok, err = pcall(runBuyPackLoop)
         if not ok then
             setStatus("Error", tostring(err))
-            notifyUser("Error Buy Pack: " .. tostring(err))
+            _BP.showWarningPopup("Error Buy Pack", tostring(err), "bp_err_run_pop")
         end
         STATE.running = false
         applyDropCollectGuard(false)
@@ -1886,445 +1930,45 @@ local function stopBuyPack()
 end
 
 -- ============================================================================
--- 9. GROWLAUNCHER NATIVE UI (GITHUB SYNC + FORM TAMBAH CUSTOM PACK LOKAL)
+-- 9. GROWLAUNCHER CLEAN NATIVE UI (POPUPS + GITHUB SYNC + LOCAL CUSTOM PACKS)
 -- ============================================================================
-local function classifyPackBucket(entry)
-    if entry.is_custom then return 0 end
-    local hay = (tostring(entry.title or "") .. " " .. tostring(entry.code or "")):lower()
-    if hay:find("lock") or hay:find("door") or hay:find("vend") or hay:find("jammer")
-        or hay:find("upgrade_backpack") or hay:find("clothes") or hay:find("checkout")
-        or hay:find("change_addr") or hay:find("antigravity") or hay:find("building_blocks")
-        or hay:find("advertiser") then
-        return 1
-    elseif hay:find("seed") or hay:find("spray") or hay:find("splice") or hay:find("farm")
-        or hay:find("weather") or hay:find("blast") then
-        return 2
-    elseif hay:find("surg") or hay:find("fish") or hay:find("crime") or hay:find("silkwor")
-        or hay:find("geiger") or hay:find("zombie") or hay:find("boo_pack") or hay:find("ecto")
-        or hay:find("ghost") or hay:find("chem") or hay:find("science") then
-        return 3
-    end
-    return 4
-end
+local function initBuyPackNativeUI()
+    local selectedCustomIdx = nil
 
-local ALL_BP_ALIASES = {
-    "bp_run_power", "bp_shop_search", "bp_btn_filter_list", "bp_btn_open_search_popup",
-    "bp_btn_sync_github", "bp_pack_name", "bp_pack_price", "bp_target_packs",
-    "bp_auto_learn", "bp_item_ids", "bp_drop_world", "bp_drop_door", "bp_drop_thresh",
-    "bp_auto_drop", "bp_use_gl_drop", "bp_anti_retake", "bp_btn_set_drop_pos", "bp_btn_reset_drop_pos",
-    "bp_max_stacks", "bp_delay_buy", "bp_delay_drop", "bp_delay_warp",
-    "bp_custom_quick", "bp_custom_title", "bp_custom_code", "bp_custom_ids", "bp_custom_price",
-    "bp_btn_add_custom_pack", "bp_btn_clear_custom_packs", "bp_btn_pick_custom_popup"
-}
-
-local function buildUI()
-    if not (UserInterface and UserInterface.new and addIntoModule) then
-        return
-    end
-    if addCategory then
-        pcall(addCategory, "Auto Buy By Boren", "ShoppingCart")
-    end
-
-    -- Tab 1: Buy Pack
-    local uiBuy = UserInterface.new("1. Buy Pack", "ShoppingCart")
-    uiBuy:addLabelApp("Boren Buy Pack (GitHub + Local)", "ShoppingCart")
-    uiBuy:addToggleButton("Start / Stop", false, "bp_run_power")
-    uiBuy:addDisplayList("Bot Status", "[]", "bp_status_list")
-    uiBuy:addDivider()
-    uiBuy:addInputString("Pack Search", CFG.shop_search, "Search", "Mis: Small Seed / world_lock", "Search", "bp_shop_search")
-    uiBuy:addButton("Filter List", "bp_btn_filter_list")
-    uiBuy:addButton("Pack Picker", "bp_btn_open_search_popup")
-    uiBuy:addButton("Sync GitHub", "bp_btn_sync_github")
-    uiBuy:addDisplayList("Search Results", "[]", "bp_shop_results_list")
-
-    if uiBuy.addDialog and uiBuy.addChildButton then
-        local bucketDefs = {
-            [0] = { title = "Custom Local Packs", sub = "boren_custom_packs.txt" },
-            [1] = { title = "Locks, Basics & Clothes", sub = "WL, Small Lock, Vend, Jammer" },
-            [2] = { title = "Seeds, Farm & Weather", sub = "SSP, Rare Seed, Spray, Blast" },
-            [3] = { title = "Professions (Surg/Fish/Ghost)", sub = "Surgery, Fishing, Crime, Geiger" },
-            [4] = { title = "Theme Packs & Items", sub = "Astro, Vegas, Shades, Vehicles" },
-        }
-        local buckets = { [0] = {}, [1] = {}, [2] = {}, [3] = {}, [4] = {} }
-        for idx, entry in ipairs(PACK_CATALOG) do
-            local b = classifyPackBucket(entry)
-            table.insert(buckets[b], { idx = idx, entry = entry })
+    local function classifyPackBucket(entry)
+        if entry.is_custom then return 0 end
+        local hay = (tostring(entry.title or "") .. " " .. tostring(entry.code or "")):lower()
+        if hay:find("lock") or hay:find("door") or hay:find("vend") or hay:find("jammer")
+            or hay:find("upgrade_backpack") or hay:find("clothes") or hay:find("checkout")
+            or hay:find("change_addr") or hay:find("antigravity") or hay:find("building_blocks")
+            or hay:find("advertiser") then
+            return 1
+        elseif hay:find("seed") or hay:find("spray") or hay:find("splice") or hay:find("farm")
+            or hay:find("weather") or hay:find("blast") then
+            return 2
+        elseif hay:find("surg") or hay:find("fish") or hay:find("crime") or hay:find("silkwor")
+            or hay:find("geiger") or hay:find("zombie") or hay:find("boo_pack") or hay:find("ecto")
+            or hay:find("ghost") or hay:find("chem") or hay:find("science") then
+            return 3
         end
-        for b = 0, 4 do
-            if #buckets[b] > 0 then
-                local dlg = uiBuy:addDialog(bucketDefs[b].title, string.format("%s (%d)", bucketDefs[b].sub, #buckets[b]), {})
-                if dlg and dlg.menu then
-                    for _, itemRef in ipairs(buckets[b]) do
-                        local it = itemRef.entry
-                        local pTxt = (tonumber(it.price) or 0) > 0 and (tostring(it.price) .. "g") or "Store"
-                        local btnLabel = string.format("%s (%s) [%s]", sanitizeDialogText(it.title), pTxt, sanitizeDialogText(it.code))
-                        local al = "bp_dp_" .. tostring(itemRef.idx)
-                        uiBuy:addChildButton(dlg.menu, btnLabel, al)
-                        table.insert(ALL_BP_ALIASES, al)
-                    end
-                end
-            end
-        end
+        return 4
     end
 
-    uiBuy:addDivider()
-    uiBuy:addInputString("Debug Pack", CFG.pack_name, "Debug Pack", "world_lock", "ShoppingBag", "bp_pack_name")
-    uiBuy:addTooltip("Warning", "Harus sesuai kode debug store agar server merespon pembelian.", "Error", false)
-    uiBuy:addInputInt("Price (Gems)", tostring(CFG.pack_price), "Price", "2000", "Diamond", "bp_pack_price")
-    uiBuy:addInputInt("Buy Target", tostring(CFG.target_packs), "Target", "0 = Max", "Flag", "bp_target_packs")
-    uiBuy:addTooltip("Warning", "Isi 0 = beli sampai gems habis. Tanpa Save World dibatasi maks 200 pack.", "Error", false)
-    if uiBuy.addExpandableToggle and uiBuy.addChildInputString and uiBuy.addChildToggle then
-        local advIds = uiBuy:addExpandableToggle("Item IDs", false, "bp_adv_ids", false, true)
-        uiBuy:addChildToggle(advIds.list_child, "Auto Learn IDs", CFG.auto_learn_items, "bp_auto_learn")
-        uiBuy:addChildInputString(advIds.list_child, "Drop Item IDs", CFG.pack_item_ids_text, "IDs", "242", "FormatListNumbered", "bp_item_ids")
-    else
-        uiBuy:addInputString("Drop Item IDs", CFG.pack_item_ids_text, "IDs", "242", "FormatListNumbered", "bp_item_ids")
-        uiBuy:addToggle("Auto Learn IDs", CFG.auto_learn_items, "bp_auto_learn", true)
-    end
+    local ALL_BP_ALIASES = {
+        "bp_run_power", "bp_shop_search", "bp_btn_filter_list", "bp_btn_open_search_popup",
+        "bp_btn_sync_github", "bp_btn_view_status",
+        "bp_pack_name", "bp_pack_price", "bp_target_packs",
+        "bp_auto_learn", "bp_item_ids",
+        "bp_drop_world", "bp_drop_door", "bp_btn_fill_cur_drop", "bp_drop_thresh",
+        "bp_auto_drop", "bp_use_gl_drop", "bp_anti_retake", "bp_btn_set_drop_pos", "bp_btn_reset_drop_pos",
+        "bp_max_stacks", "bp_delay_buy", "bp_delay_drop", "bp_delay_warp",
+        "bp_custom_quick", "bp_custom_title", "bp_custom_code", "bp_custom_ids", "bp_custom_price",
+        "bp_btn_add_custom_pack", "bp_btn_clear_custom_packs", "bp_btn_pick_custom_popup",
+        "bp_btn_cp_use", "bp_btn_cp_del"
+    }
 
-    -- Tab 2: Save World
-    local uiDrop = UserInterface.new("2. Save World", "Inventory")
-    uiDrop:addLabelApp("Save World & Drop", "Inventory")
-    uiDrop:addInputString("Save World", CFG.drop_world, "Save World", "WORLD atau WORLD|DOOR", "Public", "bp_drop_world")
-    uiDrop:addTooltip("Warning", "Jika kosong: beli maks 200 pack di world mana saja tanpa auto-drop.", "Error", false)
-    uiDrop:addInputString("Door ID", CFG.drop_door, "Door ID", "Optional", "DoorFront", "bp_drop_door")
-    uiDrop:addInputInt("Drop Limit", tostring(CFG.drop_threshold), "Limit", "200", "Layers", "bp_drop_thresh")
-    uiDrop:addDivider()
-    uiDrop:addToggle("Auto Drop", CFG.auto_drop, "bp_auto_drop", true)
-    uiDrop:addTooltip("Warning", "Jika OFF di Save World, bot berhenti di 200 item tanpa drop ke lantai.", "Error", false)
-    uiDrop:addToggle("Fast Drop (GL)", CFG.use_gl_drop, "bp_use_gl_drop", true)
-    uiDrop:addToggle("Anti-Take", CFG.anti_retake, "bp_anti_retake", true)
-    uiDrop:addTooltip("Warning", "Mengunci collect saat beli banyak & drop di Save World agar item tidak tersedot.", "Error", false)
-    uiDrop:addButton("Set Drop Pos", "bp_btn_set_drop_pos")
-    uiDrop:addButton("Reset Drop Pos", "bp_btn_reset_drop_pos")
-    uiDrop:addSlider("Max Tile Stack", 5, 19, CFG.max_stacks_per_tile, 1, false, "bp_max_stacks")
-    uiDrop:addSlider("Buy Delay (ms)", 500, 3000, CFG.delay_buy, 100, false, "bp_delay_buy")
-    uiDrop:addSlider("Drop Delay (ms)", 200, 1500, CFG.delay_drop, 50, false, "bp_delay_drop")
-    uiDrop:addSlider("Warp Delay (ms)", 3000, 8000, CFG.delay_warp, 250, false, "bp_delay_warp")
-
-    -- Tab 3: Custom Pack
-    local uiCustom = UserInterface.new("3. Custom Pack", "AddCircle")
-    uiCustom:addLabelApp("Custom Pack (Local)", "AddCircle")
-    uiCustom:addInputString("Quick Add", CFG.custom_quick_buf, "debug:id", "world_lock:242", "Edit", "bp_custom_quick")
-    uiCustom:addTooltip("Warning", "Format cepat 1 baris: debug_pack:id_pack atau nama:debug_pack:harga:id_pack.", "Error", false)
-    uiCustom:addDivider()
-    uiCustom:addInputString("Pack Label", CFG.custom_title_buf, "Label", "Optional", "Label", "bp_custom_title")
-    uiCustom:addInputString("Debug Code", CFG.custom_code_buf, "Debug Code", "world_lock", "ShoppingBag", "bp_custom_code")
-    uiCustom:addTooltip("Warning", "Wajib diisi kode debug paket store yang valid untuk pembelian.", "Error", false)
-    uiCustom:addInputString("Item IDs", CFG.custom_ids_buf, "IDs", "242 / 1058,1094", "FormatListNumbered", "bp_custom_ids")
-    uiCustom:addInputInt("Price (Gems)", CFG.custom_price_buf, "Price", "0", "Diamond", "bp_custom_price")
-    uiCustom:addButton("+ Add & Save", "bp_btn_add_custom_pack")
-    uiCustom:addDivider()
-    uiCustom:addButton("Select Custom", "bp_btn_pick_custom_popup")
-    uiCustom:addButton("Clear Custom", "bp_btn_clear_custom_packs")
-    uiCustom:addDisplayList("Custom List", "[]", "bp_custom_list")
-
-    pcall(addIntoModule, uiBuy:generateJSON(), "Auto Buy By Boren")
-    pcall(addIntoModule, uiDrop:generateJSON(), "Auto Buy By Boren")
-    pcall(addIntoModule, uiCustom:generateJSON(), "Auto Buy By Boren")
-
-    updateStatusList()
-    updatePackResultsList()
-    updateCustomPackList()
-    if runCoroutine then
-        runInCoroutineSafe(function()
-            safeSleep(450)
-            updateStatusList()
-            updatePackResultsList()
-            updateCustomPackList()
-        end)
-    end
-end
-
-local lastBtnTime = {}
-
-local function applySearchQuery(newQuery, notifyIfMultiple)
-    CFG.shop_search = trimStr(newQuery)
-    STATE.last_seen_search_gl = readGLRawString("bp_shop_search")
-    local found = updatePackResultsList() or buildFilteredPackList(CFG.shop_search)
-    local qL = CFG.shop_search:lower()
-    if qL ~= "" and (#found == 1 or (found[1] and (found[1].code:lower() == qL or found[1].title:lower() == qL))) then
-        applySelectedPack(found[1])
-    elseif notifyIfMultiple then
-        notifyUser(string.format("Ditemukan %d pack untuk '%s'!", #found, CFG.shop_search))
-    end
-end
-
-local function resolveLatestSearchQuery()
-    local qRaw = readGLRawString("bp_shop_search")
-    if qRaw ~= nil and qRaw ~= STATE.last_seen_search_gl then
-        STATE.last_seen_search_gl = qRaw
-        return qRaw
-    end
-    return CFG.shop_search
-end
-
-local function handleAddCustomPackFromUI()
-    -- Sinkronkan isi form dari UI GL jika user mengetik tanpa trigger OnValue per huruf
-    local qQuick = (trimStr(CFG.custom_quick_buf) ~= "") and CFG.custom_quick_buf or readGLString("bp_custom_quick", "")
-    local qTitle = (trimStr(CFG.custom_title_buf) ~= "") and CFG.custom_title_buf or readGLString("bp_custom_title", "")
-    local qCode  = (trimStr(CFG.custom_code_buf) ~= "")  and CFG.custom_code_buf  or readGLString("bp_custom_code", "")
-    local qIds   = (trimStr(CFG.custom_ids_buf) ~= "")   and CFG.custom_ids_buf   or readGLString("bp_custom_ids", "")
-    local bufPrice = tonumber((tostring(CFG.custom_price_buf or ""):gsub("[,%s]", ""))) or 0
-    local glPrice  = readGLInt("bp_custom_price") or 0
-    local qPrice   = (bufPrice > 0) and bufPrice or glPrice
-
-    local newEntry = nil
-    if trimStr(qQuick) ~= "" then
-        newEntry = parsePackLineSmart(qQuick, true)
-    elseif trimStr(qCode) ~= "" then
-        -- Cegah jika user mengetik format "debug:id" langsung di kotak Debug Pack
-        if qCode:find(":", 1, true) then
-            newEntry = parsePackLineSmart(qCode, true)
-            if newEntry and trimStr(qTitle) ~= "" then newEntry.title = trimStr(qTitle) end
-            if newEntry and trimStr(qIds) ~= "" and newEntry.ids == "" then
-                local parsedIds = {}
-                for tok in qIds:gmatch("[^,%s;]+") do
-                    local n = tonumber(tok)
-                    if n and n > 0 then table.insert(parsedIds, tostring(math.floor(n))) end
-                end
-                newEntry.ids = table.concat(parsedIds, ",")
-            end
-            if newEntry and qPrice > 0 and newEntry.price == 0 then newEntry.price = math.floor(qPrice) end
-        else
-            local combined = string.format("%s:%s:%d:%s",
-                (trimStr(qTitle) ~= "" and trimStr(qTitle) or trimStr(qCode)),
-                trimStr(qCode),
-                math.max(0, math.floor(tonumber(qPrice) or 0)),
-                trimStr(qIds)
-            )
-            newEntry = parsePackLineSmart(combined, true)
-        end
-    end
-
-    if not newEntry then
-        notifyUser("Isi 'Kode Debug Pack' atau 'Input Cepat (debug:id)' terlebih dahulu!")
-        setStatus("Error Custom Pack", "Kode Debug Pack kosong / format tidak valid.")
-        return
-    end
-
-    -- Update atau tambah ke CUSTOM_PACKS
-    local updated = false
-    for i, cp in ipairs(CUSTOM_PACKS) do
-        if cp.code:lower() == newEntry.code:lower() then
-            CUSTOM_PACKS[i] = newEntry
-            updated = true
-            break
-        end
-    end
-    if not updated then
-        table.insert(CUSTOM_PACKS, 1, newEntry)
-    end
-
-    upsertPackEntry(newEntry, true)
-    saveCustomPacksToLocal()
-
-    -- Reset buffer input form & langsung aktifkan pack baru ini
-    CFG.custom_quick_buf = ""
-    CFG.custom_title_buf = ""
-    CFG.custom_code_buf  = ""
-    CFG.custom_ids_buf   = ""
-    CFG.custom_price_buf = "0"
-    if editValue then
-        pcall(editValue, "bp_custom_quick", "")
-        pcall(editValue, "bp_custom_title", "")
-        pcall(editValue, "bp_custom_code", "")
-        pcall(editValue, "bp_custom_ids", "")
-        pcall(editValue, "bp_custom_price", "0")
-    end
-
-    updateCustomPackList()
-    updatePackResultsList()
-    applySelectedPack(newEntry)
-
-    local msg = string.format("Custom Pack '%s' [%s] tersimpan di boren_custom_packs.txt!", newEntry.title, newEntry.code)
-    logMsg(msg)
-    notifyUser(msg)
-end
-
-local function handleBuyPackUIValue(vtype, name, value)
-    -- Arg shifting: tangani OnValue(alias, value) maupun OnValue(vtype, alias, value)
-    if type(vtype) == "string" and (name == nil or type(name) ~= "string" or vtype:sub(1, 3) == "bp_") then
-        value = name
-        name = vtype
-        vtype = 0
-    end
-    if type(name) ~= "string" or name == "" then return end
-
-    if name:sub(1, 7) == "bp_btn_" then
-        local now = getClockSec()
-        if lastBtnTime[name] and (now - lastBtnTime[name]) < 0.25 then return end
-        lastBtnTime[name] = now
-    end
-
-    if name == "bp_run_power" then
-        if STATE.ignore_power_event then return end
-        local wantOn = (value == true or value == 1 or value == "true" or value == "1")
-        if wantOn == STATE.running then return end
-        if wantOn then
-            startBuyPack()
-        else
-            stopBuyPack()
-        end
-    elseif name:sub(1, 6) == "bp_dp_" then
-        local idx = tonumber(name:sub(7))
-        if idx and PACK_CATALOG[idx] then
-            applySelectedPack(PACK_CATALOG[idx])
-        end
-    elseif name == "bp_shop_search" then
-        applySearchQuery(value, false)
-    elseif name == "bp_btn_filter_list" then
-        ensureHooks()
-        applySearchQuery(resolveLatestSearchQuery(), true)
-    elseif name == "bp_btn_open_search_popup" then
-        ensureHooks()
-        CFG.shop_search = trimStr(resolveLatestSearchQuery())
-        updatePackResultsList()
-        openPackPickerDialog(CFG.shop_search, 1)
-    elseif name == "bp_btn_sync_github" then
-        runInCoroutineSafe(function()
-            setStatus("Sync GitHub", "Mengunduh daftar pack terbaru dari GitHub...")
-            local tot, cust, src = reloadAllPackSources(true)
-            STATE.pack_source_label = src
-            updatePackResultsList()
-            updateCustomPackList()
-            local msg = string.format("Sync selesai (%s): %d pack + %d custom lokal!", src, tot, cust)
-            setStatus("SIAP", msg)
-            notifyUser(msg)
-        end)
-    elseif name == "bp_custom_quick" then
-        CFG.custom_quick_buf = trimStr(value)
-    elseif name == "bp_custom_title" then
-        CFG.custom_title_buf = trimStr(value)
-    elseif name == "bp_custom_code" then
-        CFG.custom_code_buf = trimStr(value)
-    elseif name == "bp_custom_ids" then
-        CFG.custom_ids_buf = trimStr(value)
-    elseif name == "bp_custom_price" then
-        CFG.custom_price_buf = trimStr(value)
-    elseif name == "bp_btn_add_custom_pack" then
-        handleAddCustomPackFromUI()
-    elseif name == "bp_btn_pick_custom_popup" then
-        if #CUSTOM_PACKS == 0 then
-            notifyUser("Belum ada Custom Pack lokal! Tambah dulu di tab Custom Pack.")
-        else
-            STATE.last_dialog_items = CUSTOM_PACKS
-            if growtopia and growtopia.sendDialog then
-                local lines = {
-                    "set_default_color|`o",
-                    "add_label_with_icon|big|`wPilih Custom Pack Lokal``|left|242|",
-                    string.format("add_textbox|`oTersimpan `2%d`o custom pack di file lokal.|left|", #CUSTOM_PACKS),
-                    "add_spacer|small|",
-                }
-                for i, cp in ipairs(CUSTOM_PACKS) do
-                    local pTxt = (tonumber(cp.price) or 0) > 0 and (tostring(cp.price) .. "g") or "0g"
-                    table.insert(lines, string.format("add_button|shop_pick_%d|`w%s (`5%s`w) [`2%s`w]|noflags|0|0|",
-                        i, sanitizeDialogText(cp.title), pTxt, sanitizeDialogText(cp.code)))
-                end
-                table.insert(lines, "end_dialog|boren_shop_browser|Tutup||")
-                pcall(growtopia.sendDialog, table.concat(lines, "\n"))
-            end
-        end
-    elseif name == "bp_btn_clear_custom_packs" then
-        CUSTOM_PACKS = {}
-        saveCustomPacksToLocal()
-        reloadAllPackSources(false)
-        updateCustomPackList()
-        updatePackResultsList()
-        notifyUser("Semua Custom Pack lokal berhasil dihapus.")
-    elseif name == "bp_pack_name" then
-        local newInput = trimStr(value)
-        local changed = (newInput:lower() ~= trimStr(CFG.pack_name):lower())
-        if changed then
-            STATE.user_edited_price = false
-        end
-        CFG.pack_name = newInput
-        if changed and newInput ~= "" then
-            local exact = findBestPackMatch(newInput)
-            if exact and (exact.code:lower() == newInput:lower() or exact.title:lower() == newInput:lower() or tonumber(newInput) ~= nil) then
-                applySelectedPack(exact)
-            end
-        end
-    elseif name == "bp_auto_learn" then
-        CFG.auto_learn_items = (value == true or value == 1 or value == "true" or value == "1")
-    elseif name == "bp_item_ids" then
-        CFG.pack_item_ids_text = trimStr(value)
-    elseif name == "bp_pack_price" then
-        local n = tonumber((tostring(value):gsub("[,%s]", "")))
-        if n and n >= 0 then
-            CFG.pack_price = math.floor(n)
-            STATE.user_edited_price = true
-        end
-        updateStatusList()
-    elseif name == "bp_target_packs" then
-        local n = tonumber((tostring(value):gsub("[,%s]", "")))
-        if n and n >= 0 then
-            CFG.target_packs = math.floor(n)
-            STATE.user_set_target = (CFG.target_packs > 0)
-        end
-        updateStatusList()
-    elseif name == "bp_drop_world" then
-        CFG.drop_world = trimStr(value):upper()
-    elseif name == "bp_drop_door" then
-        CFG.drop_door = trimStr(value)
-    elseif name == "bp_drop_thresh" then
-        local n = tonumber(value)
-        if n and n >= 1 then CFG.drop_threshold = math.min(200, math.floor(n)) end
-    elseif name == "bp_auto_drop" then
-        CFG.auto_drop = (value == true or value == 1 or value == "true" or value == "1")
-    elseif name == "bp_use_gl_drop" then
-        CFG.use_gl_drop = (value == true or value == 1 or value == "true" or value == "1")
-    elseif name == "bp_anti_retake" then
-        CFG.anti_retake = (value == true or value == 1 or value == "true" or value == "1")
-    elseif name == "bp_btn_set_drop_pos" then
-        local px, py = getPlayerTilePos()
-        if px and py then
-            CFG.drop_anchor_x = px
-            CFG.drop_anchor_y = py
-            notifyUser(string.format("Titik awal drop diset ke (%d, %d)", px, py))
-        else
-            notifyUser("Masuk ke world dulu untuk set posisi drop!")
-        end
-    elseif name == "bp_btn_reset_drop_pos" then
-        CFG.drop_anchor_x = 0
-        CFG.drop_anchor_y = 0
-        notifyUser("Titik awal drop direset ke otomatis (0,0)")
-    elseif name == "bp_max_stacks" then
-        local n = tonumber(value)
-        if n then CFG.max_stacks_per_tile = math.max(5, math.min(19, math.floor(n))) end
-    elseif name == "bp_delay_buy" then
-        local n = tonumber(value)
-        if n then CFG.delay_buy = math.max(500, math.floor(n)) end
-    elseif name == "bp_delay_drop" then
-        local n = tonumber(value)
-        if n then CFG.delay_drop = math.max(200, math.floor(n)) end
-    elseif name == "bp_delay_warp" then
-        local n = tonumber(value)
-        if n then CFG.delay_warp = math.max(2500, math.floor(n)) end
-    end
-
-    savePrefs(CFG)
-end
-
-function OnValue(vtype, name, value)
-    local ok, err = pcall(handleBuyPackUIValue, vtype, name, value)
-    if not ok then
-        logMsg("UI Err: " .. tostring(err))
-    end
-end
-onValue = OnValue
-_G.OnValue = OnValue
-_G.onValue = OnValue
-
-ensureHooks()
-if addHook then
-    pcall(addHook, OnValue, "onvalue")
-end
-
-pcall(buildUI)
-
-if setOnValue then
-    for _, aliasName in ipairs(ALL_BP_ALIASES) do
+    local function registerSingleAlias(aliasName)
+        if not setOnValue or not aliasName or aliasName == "" then return end
         pcall(setOnValue, aliasName, function(a1, a2, a3)
             if a2 == aliasName then
                 OnValue(a1, a2, a3)
@@ -2335,8 +1979,572 @@ if setOnValue then
             end
         end)
     end
+
+    local function buildBuyTabJSON()
+        local uiBuy = UserInterface.new("1. Buy Pack", "ShoppingCart")
+        uiBuy:addLabelApp("Boren Buy Pack", "ShoppingCart")
+        uiBuy:addToggleButton("Start / Stop", STATE.running, "bp_run_power")
+
+        if uiBuy.addDialog then
+            local dlgSelect = uiBuy:addDialog("Select Pack", "Cari & pilih pack dari GitHub atau Custom Lokal", {})
+            if dlgSelect and dlgSelect.menu then
+                local sm = dlgSelect.menu
+                if uiBuy.addChildInputString then
+                    uiBuy:addChildInputString(sm, "Search Pack", CFG.shop_search or "", "Search", "Small Seed / world_lock", "Search", "bp_shop_search")
+                end
+                if uiBuy.addChildButton then
+                    uiBuy:addChildButton(sm, "Filter Pack", "bp_btn_filter_list")
+                    uiBuy:addChildButton(sm, "View Search Results", "bp_btn_open_search_popup")
+                    uiBuy:addChildButton(sm, "Sync GitHub", "bp_btn_sync_github")
+                end
+            end
+
+            local bucketDefs = {
+                [0] = { title = "Custom Local Packs", sub = "Pack lokal tersimpan" },
+                [1] = { title = "Locks & Basics", sub = "WL, Small Lock, Vend, Jammer" },
+                [2] = { title = "Seeds & Farm", sub = "SSP, Rare Seed, Spray, Blast" },
+                [3] = { title = "Professions", sub = "Surgery, Fishing, Crime, Geiger" },
+                [4] = { title = "Theme Packs", sub = "Astro, Shades, Vehicles, Items" },
+            }
+            local buckets = { [0] = {}, [1] = {}, [2] = {}, [3] = {}, [4] = {} }
+            for idx, entry in ipairs(PACK_CATALOG) do
+                table.insert(buckets[classifyPackBucket(entry)], { idx = idx, entry = entry })
+            end
+            for b = 0, 4 do
+                if #buckets[b] > 0 then
+                    local dlg = uiBuy:addDialog(bucketDefs[b].title, string.format("%s (%d)", bucketDefs[b].sub, #buckets[b]), {})
+                    if dlg and dlg.menu and uiBuy.addChildButton then
+                        for _, itemRef in ipairs(buckets[b]) do
+                            local it = itemRef.entry
+                            local pTxt = (tonumber(it.price) or 0) > 0 and (tostring(it.price) .. "g") or "Store"
+                            local btnLabel = string.format("%s (%s) [%s]", sanitizeDialogText(it.title), pTxt, sanitizeDialogText(it.code))
+                            local al = "bp_dp_" .. tostring(itemRef.idx)
+                            uiBuy:addChildButton(dlg.menu, btnLabel, al)
+                            registerSingleAlias(al)
+                        end
+                    end
+                end
+            end
+
+            local dlgBuyCfg = uiBuy:addDialog("Buy Settings", "Atur kode debug pack, harga, dan target beli", {})
+            if dlgBuyCfg and dlgBuyCfg.menu then
+                local bm = dlgBuyCfg.menu
+                if uiBuy.addChildInputString then
+                    uiBuy:addChildInputString(bm, "Debug Pack", CFG.pack_name or "", "Debug Pack", "world_lock", "ShoppingBag", "bp_pack_name")
+                end
+                if uiBuy.addChildTooltip then
+                    uiBuy:addChildTooltip(bm, "Warning", "Harus sesuai kode debug store agar server memproses pembelian langsung tanpa buka shop.", "Error", false)
+                end
+                if uiBuy.addChildInputInt then
+                    uiBuy:addChildInputInt(bm, "Price (Gems)", tostring(CFG.pack_price or 0), "Price", "2000", "Diamond", "bp_pack_price")
+                    uiBuy:addChildInputInt(bm, "Buy Target", tostring(CFG.target_packs or 0), "Target", "0 = Max", "Flag", "bp_target_packs")
+                end
+                if uiBuy.addChildTooltip then
+                    uiBuy:addChildTooltip(bm, "Warning", "Isi 0 = beli sampai gems habis. Jika >200 item pack tanpa Save World, bot otomatis berhenti saat backpack penuh.", "Error", false)
+                end
+                if uiBuy.addChildToggle then
+                    uiBuy:addChildToggle(bm, "Auto Learn IDs", CFG.auto_learn_items == true, "bp_auto_learn")
+                end
+                if uiBuy.addChildInputString then
+                    uiBuy:addChildInputString(bm, "Item IDs", CFG.pack_item_ids_text or "", "IDs", "242", "FormatListNumbered", "bp_item_ids")
+                end
+            end
+
+            local dlgStatus = uiBuy:addDialog("Bot Status", "Lihat status, gems, dan statistik pembelian", {})
+            if dlgStatus and dlgStatus.menu and uiBuy.addChildButton then
+                uiBuy:addChildButton(dlgStatus.menu, "View Bot Status", "bp_btn_view_status")
+            end
+        end
+
+        return uiBuy:generateJSON()
+    end
+
+    local function buildSaveTabJSON()
+        local uiDrop = UserInterface.new("2. Save World", "Inventory")
+        uiDrop:addLabelApp("Save World & Drop", "Inventory")
+
+        if uiDrop.addDialog then
+            local dlgWorld = uiDrop:addDialog("Save World Setup", "Atur world penyimpanan dan door ID", {})
+            if dlgWorld and dlgWorld.menu then
+                local wm = dlgWorld.menu
+                if uiDrop.addChildInputString then
+                    uiDrop:addChildInputString(wm, "Save World", CFG.drop_world or "", "World", "WORLD atau WORLD|DOOR", "Public", "bp_drop_world")
+                    uiDrop:addChildInputString(wm, "Door ID", CFG.drop_door or "", "Door ID", "Optional", "DoorFront", "bp_drop_door")
+                end
+                if uiDrop.addChildButton then
+                    uiDrop:addChildButton(wm, "Use Current World", "bp_btn_fill_cur_drop")
+                end
+                if uiDrop.addChildTooltip then
+                    uiDrop:addChildTooltip(wm, "Warning", "Jika kosong: beli di world saat ini tanpa drop otomatis dan berhenti saat tas penuh / 200 item.", "Error", false)
+                end
+                if uiDrop.addChildInputInt then
+                    uiDrop:addChildInputInt(wm, "Drop Limit", tostring(math.max(1, math.min(200, tonumber(CFG.drop_threshold) or 200))), "Limit", "200", "Layers", "bp_drop_thresh")
+                end
+            end
+
+            local dlgOpts = uiDrop:addDialog("Drop & Delays", "Atur auto drop, anti-take, posisi, dan delay", {})
+            if dlgOpts and dlgOpts.menu then
+                local om = dlgOpts.menu
+                if uiDrop.addChildToggle then
+                    uiDrop:addChildToggle(om, "Auto Drop", CFG.auto_drop == true, "bp_auto_drop")
+                end
+                if uiDrop.addChildTooltip then
+                    uiDrop:addChildTooltip(om, "Warning", "Jika OFF di Save World, bot otomatis berhenti saat backpack penuh tanpa drop ke lantai.", "Error", false)
+                end
+                if uiDrop.addChildToggle then
+                    uiDrop:addChildToggle(om, "Fast Drop (GL)", CFG.use_gl_drop == true, "bp_use_gl_drop")
+                    uiDrop:addChildToggle(om, "Anti-Take", CFG.anti_retake == true, "bp_anti_retake")
+                end
+                if uiDrop.addChildTooltip then
+                    uiDrop:addChildTooltip(om, "Warning", "Mengunci collect saat beli banyak & drop agar hasil beli tidak tersedot lagi.", "Error", false)
+                end
+                if uiDrop.addChildButton then
+                    uiDrop:addChildButton(om, "Set Drop Pos", "bp_btn_set_drop_pos")
+                    uiDrop:addChildButton(om, "Reset Drop Pos", "bp_btn_reset_drop_pos")
+                end
+                if uiDrop.addChildSlider then
+                    uiDrop:addChildSlider(om, "Max Tile Stack", 5, 19, math.max(5, math.min(19, math.floor(tonumber(CFG.max_stacks_per_tile) or 18))), 1, false, "bp_max_stacks")
+                    uiDrop:addChildSlider(om, "Buy Delay (ms)", 500, 3000, math.max(500, math.min(3000, math.floor(tonumber(CFG.delay_buy) or 1000))), 100, false, "bp_delay_buy")
+                    uiDrop:addChildSlider(om, "Drop Delay (ms)", 200, 1500, math.max(200, math.min(1500, math.floor(tonumber(CFG.delay_drop) or 350))), 50, false, "bp_delay_drop")
+                    uiDrop:addChildSlider(om, "Warp Delay (ms)", 3000, 8000, math.max(3000, math.min(8000, math.floor(tonumber(CFG.delay_warp) or 4500))), 250, false, "bp_delay_warp")
+                end
+            end
+        end
+
+        return uiDrop:generateJSON()
+    end
+
+    local function buildCustomTabJSON()
+        local uiCustom = UserInterface.new("3. Custom Pack", "AddCircle")
+        uiCustom:addLabelApp("Custom Pack (Local)", "AddCircle")
+
+        if uiCustom.addDialog then
+            local dlgAdd = uiCustom:addDialog("Add Custom Pack", "Tambah pack baru & simpan permanen ke lokal", {})
+            if dlgAdd and dlgAdd.menu then
+                local am = dlgAdd.menu
+                if uiCustom.addChildInputString then
+                    uiCustom:addChildInputString(am, "Quick Add", CFG.custom_quick_buf or "", "debug:id", "world_lock:242", "Edit", "bp_custom_quick")
+                end
+                if uiCustom.addChildTooltip then
+                    uiCustom:addChildTooltip(am, "Warning", "Format cepat 1 baris: debug_pack:id_pack atau nama:debug_pack:harga:id_pack.", "Error", false)
+                end
+                if uiCustom.addChildInputString then
+                    uiCustom:addChildInputString(am, "Pack Label", CFG.custom_title_buf or "", "Label", "Optional", "Label", "bp_custom_title")
+                    uiCustom:addChildInputString(am, "Debug Code", CFG.custom_code_buf or "", "Debug Code", "world_lock", "ShoppingBag", "bp_custom_code")
+                    uiCustom:addChildInputString(am, "Item IDs", CFG.custom_ids_buf or "", "IDs", "242 / 1058,1094", "FormatListNumbered", "bp_custom_ids")
+                end
+                if uiCustom.addChildInputInt then
+                    uiCustom:addChildInputInt(am, "Price (Gems)", tostring(CFG.custom_price_buf or "0"), "Price", "0", "Diamond", "bp_custom_price")
+                end
+                if uiCustom.addChildButton then
+                    uiCustom:addChildButton(am, "+ Add & Save", "bp_btn_add_custom_pack")
+                    uiCustom:addChildButton(am, "Clear Custom Packs", "bp_btn_clear_custom_packs")
+                end
+            end
+
+            local dlgList = uiCustom:addDialog("Custom Pack List", "Pilih atau hapus custom pack tersimpan", {})
+            if dlgList and dlgList.menu then
+                local lm = dlgList.menu
+                if #CUSTOM_PACKS == 0 then
+                    if uiCustom.addChildTooltip then
+                        uiCustom:addChildTooltip(lm, "Custom List Kosong", "Tambahkan pack lewat 'Add Custom Pack' agar tersimpan di lokal.", "Info", false)
+                    end
+                elseif uiCustom.addChildToggle then
+                    for i, cp in ipairs(CUSTOM_PACKS) do
+                        local pTxt = (cp.price > 0) and (tostring(cp.price) .. "g") or "0g"
+                        local lbl = string.format("%d. %s [%s] (%s)", i, sanitizeDialogText(cp.title), sanitizeDialogText(cp.code), pTxt)
+                        local al = "bp_cp_pick_" .. tostring(i)
+                        uiCustom:addChildToggle(lm, lbl, selectedCustomIdx == i, al)
+                        registerSingleAlias(al)
+                    end
+                end
+                if uiCustom.addChildButton then
+                    uiCustom:addChildButton(lm, "Use Selected Pack", "bp_btn_cp_use")
+                    uiCustom:addChildButton(lm, "Delete Selected Pack", "bp_btn_cp_del")
+                    uiCustom:addChildButton(lm, "View Live List", "bp_btn_pick_custom_popup")
+                end
+            end
+        end
+
+        return uiCustom:generateJSON()
+    end
+
+    local function rebuildBuyAndCustomTabs()
+        if not addIntoModule then return end
+        local ok1, j1 = pcall(buildBuyTabJSON)
+        if ok1 and j1 then pcall(addIntoModule, j1, "Auto Buy By Boren") end
+        local ok3, j3 = pcall(buildCustomTabJSON)
+        if ok3 and j3 then pcall(addIntoModule, j3, "Auto Buy By Boren") end
+    end
+
+    local function buildUI()
+        if not (UserInterface and UserInterface.new and addIntoModule) then
+            return
+        end
+        if addCategory then
+            pcall(addCategory, "Auto Buy By Boren", "ShoppingCart")
+        end
+        local ok1, j1 = pcall(buildBuyTabJSON)
+        if ok1 and j1 then pcall(addIntoModule, j1, "Auto Buy By Boren") end
+        local ok2, j2 = pcall(buildSaveTabJSON)
+        if ok2 and j2 then pcall(addIntoModule, j2, "Auto Buy By Boren") end
+        local ok3, j3 = pcall(buildCustomTabJSON)
+        if ok3 and j3 then pcall(addIntoModule, j3, "Auto Buy By Boren") end
+    end
+
+    local lastBtnTime = {}
+
+    local function checkWarnOver200Input()
+        local dropW = parseWorldAndDoor(CFG.drop_world, CFG.drop_door)
+        local doAutoDrop = (dropW ~= "") and (CFG.auto_drop == true)
+        if doAutoDrop then return end
+        local ids = parsePackItemIDs(CFG.pack_item_ids_text)
+        local t = math.max(0, math.floor(tonumber(CFG.target_packs) or 0))
+        local est = (t == 0) and 201 or (t * math.max(1, #ids))
+        if est > 200 or (#ids > 1 and t * #ids > 150) then
+            _BP.showWarningPopup(
+                "Warning (>200 Item)",
+                string.format("World Save belum aktif / Auto Drop OFF.\n1 pack bisa berisi %d jenis item sehingga total item berpotensi >200 sebelum target tercapai.\nBot otomatis berhenti saat backpack full!", math.max(1, #ids)),
+                "bp_warn_input200"
+            )
+        end
+    end
+
+    local function applySearchQuery(newQuery, notifyIfMultiple)
+        CFG.shop_search = trimStr(newQuery)
+        STATE.last_seen_search_gl = readGLRawString("bp_shop_search")
+        local found = buildFilteredPackList(CFG.shop_search)
+        local qL = CFG.shop_search:lower()
+        if qL ~= "" and (#found == 1 or (found[1] and (found[1].code:lower() == qL or found[1].title:lower() == qL))) then
+            applySelectedPack(found[1])
+        elseif notifyIfMultiple then
+            notifyUser(string.format("Ditemukan %d pack untuk '%s'!", #found, CFG.shop_search))
+        end
+    end
+
+    local function resolveLatestSearchQuery()
+        local qRaw = readGLRawString("bp_shop_search")
+        if qRaw ~= nil and qRaw ~= STATE.last_seen_search_gl then
+            STATE.last_seen_search_gl = qRaw
+            return qRaw
+        end
+        return CFG.shop_search
+    end
+
+    local function handleAddCustomPackFromUI()
+        local qQuick = (trimStr(CFG.custom_quick_buf) ~= "") and CFG.custom_quick_buf or readGLString("bp_custom_quick", "")
+        local qTitle = (trimStr(CFG.custom_title_buf) ~= "") and CFG.custom_title_buf or readGLString("bp_custom_title", "")
+        local qCode  = (trimStr(CFG.custom_code_buf) ~= "")  and CFG.custom_code_buf  or readGLString("bp_custom_code", "")
+        local qIds   = (trimStr(CFG.custom_ids_buf) ~= "")   and CFG.custom_ids_buf   or readGLString("bp_custom_ids", "")
+        local bufPrice = tonumber((tostring(CFG.custom_price_buf or ""):gsub("[,%s]", ""))) or 0
+        local glPrice  = readGLInt("bp_custom_price") or 0
+        local qPrice   = (bufPrice > 0) and bufPrice or glPrice
+
+        local newEntry = nil
+        if trimStr(qQuick) ~= "" then
+            newEntry = parsePackLineSmart(qQuick, true)
+        elseif trimStr(qCode) ~= "" then
+            if qCode:find(":", 1, true) then
+                newEntry = parsePackLineSmart(qCode, true)
+                if newEntry and trimStr(qTitle) ~= "" then newEntry.title = trimStr(qTitle) end
+                if newEntry and trimStr(qIds) ~= "" and newEntry.ids == "" then
+                    local parsedIds = {}
+                    for tok in qIds:gmatch("[^,%s;]+") do
+                        local n = tonumber(tok)
+                        if n and n > 0 then table.insert(parsedIds, tostring(math.floor(n))) end
+                    end
+                    newEntry.ids = table.concat(parsedIds, ",")
+                end
+                if newEntry and qPrice > 0 and newEntry.price == 0 then newEntry.price = math.floor(qPrice) end
+            else
+                local combined = string.format("%s:%s:%d:%s",
+                    (trimStr(qTitle) ~= "" and trimStr(qTitle) or trimStr(qCode)),
+                    trimStr(qCode),
+                    math.max(0, math.floor(tonumber(qPrice) or 0)),
+                    trimStr(qIds)
+                )
+                newEntry = parsePackLineSmart(combined, true)
+            end
+        end
+
+        if not newEntry then
+            _BP.showWarningPopup("Warning", "Isi 'Debug Code' atau 'Quick Add (debug:id)' terlebih dahulu!", "bp_warn_custom_pop")
+            setStatus("Error Custom Pack", "Kode Debug Pack kosong / format tidak valid.")
+            return
+        end
+
+        local updated = false
+        for i, cp in ipairs(CUSTOM_PACKS) do
+            if cp.code:lower() == newEntry.code:lower() then
+                CUSTOM_PACKS[i] = newEntry
+                updated = true
+                break
+            end
+        end
+        if not updated then
+            table.insert(CUSTOM_PACKS, 1, newEntry)
+        end
+
+        upsertPackEntry(newEntry, true)
+        saveCustomPacksToLocal()
+
+        CFG.custom_quick_buf = ""
+        CFG.custom_title_buf = ""
+        CFG.custom_code_buf  = ""
+        CFG.custom_ids_buf   = ""
+        CFG.custom_price_buf = "0"
+        if editValue then
+            pcall(editValue, "bp_custom_quick", "")
+            pcall(editValue, "bp_custom_title", "")
+            pcall(editValue, "bp_custom_code", "")
+            pcall(editValue, "bp_custom_ids", "")
+            pcall(editValue, "bp_custom_price", "0")
+        end
+
+        selectedCustomIdx = nil
+        applySelectedPack(newEntry)
+        rebuildBuyAndCustomTabs()
+
+        local msg = string.format("Custom Pack '%s' [%s] tersimpan di boren_custom_packs.txt!", newEntry.title, newEntry.code)
+        logMsg(msg)
+        notifyUser(msg)
+    end
+
+    local function handleBuyPackUIValue(vtype, name, value)
+        if type(vtype) == "string" and (name == nil or type(name) ~= "string" or vtype:sub(1, 3) == "bp_") then
+            value = name
+            name = vtype
+            vtype = 0
+        end
+        if type(name) ~= "string" or name == "" then return end
+
+        if name:sub(1, 7) == "bp_btn_" then
+            local now = getClockSec()
+            if lastBtnTime[name] and (now - lastBtnTime[name]) < 0.25 then return end
+            lastBtnTime[name] = now
+        end
+
+        if name == "bp_run_power" then
+            if STATE.ignore_power_event then return end
+            local wantOn = (value == true or value == 1 or value == "true" or value == "1")
+            if wantOn == STATE.running then return end
+            if wantOn then
+                startBuyPack()
+            else
+                stopBuyPack()
+                _BP.showWarningPopup("Bot Dihentikan", "Auto Buy Pack dihentikan.\nTotal dibeli: " .. tostring(STATE.packs_bought) .. " pack.", "bp_stop_pop")
+            end
+        elseif name:sub(1, 6) == "bp_dp_" then
+            local idx = tonumber(name:sub(7))
+            if idx and PACK_CATALOG[idx] then
+                applySelectedPack(PACK_CATALOG[idx])
+            end
+        elseif name:sub(1, 11) == "bp_cp_pick_" then
+            local idx = tonumber(name:sub(12))
+            local wantOn = (value == true or value == 1 or value == "true" or value == "1")
+            if idx and CUSTOM_PACKS[idx] then
+                if wantOn then
+                    selectedCustomIdx = idx
+                    notifyUser("Dipilih: " .. tostring(CUSTOM_PACKS[idx].title))
+                elseif selectedCustomIdx == idx then
+                    selectedCustomIdx = nil
+                end
+            end
+        elseif name == "bp_btn_cp_use" then
+            if not selectedCustomIdx or not CUSTOM_PACKS[selectedCustomIdx] then
+                notifyUser("Pilih dulu salah satu pack dari Custom Pack List!")
+            else
+                applySelectedPack(CUSTOM_PACKS[selectedCustomIdx])
+            end
+        elseif name == "bp_btn_cp_del" then
+            if not selectedCustomIdx or not CUSTOM_PACKS[selectedCustomIdx] then
+                notifyUser("Pilih dulu pack yang ingin dihapus!")
+            else
+                local rem = table.remove(CUSTOM_PACKS, selectedCustomIdx)
+                selectedCustomIdx = nil
+                saveCustomPacksToLocal()
+                reloadAllPackSources(false)
+                rebuildBuyAndCustomTabs()
+                notifyUser("Custom Pack dihapus: " .. tostring(rem and rem.title or ""))
+            end
+        elseif name == "bp_shop_search" then
+            applySearchQuery(value, false)
+        elseif name == "bp_btn_filter_list" then
+            ensureHooks()
+            applySearchQuery(resolveLatestSearchQuery(), true)
+        elseif name == "bp_btn_open_search_popup" then
+            ensureHooks()
+            CFG.shop_search = trimStr(resolveLatestSearchQuery())
+            openPackPickerDialog(CFG.shop_search, 1)
+        elseif name == "bp_btn_sync_github" then
+            runInCoroutineSafe(function()
+                setStatus("Sync GitHub", "Mengunduh daftar pack terbaru dari GitHub...")
+                local tot, cust, src = reloadAllPackSources(true)
+                STATE.pack_source_label = src
+                rebuildBuyAndCustomTabs()
+                local msg = string.format("Sync selesai (%s): %d pack + %d custom lokal!", src, tot, cust)
+                setStatus("SIAP", msg)
+                notifyUser(msg)
+            end)
+        elseif name == "bp_btn_view_status" then
+            local gemStr = "-"
+            if getGems then
+                local okG, g = pcall(getGems)
+                if okG and g then gemStr = tostring(g) end
+            end
+            local msg = string.format("Status: %s\nDetail: %s\nPack: %s (%d Gems)\nDibeli: %d | Target: %s\nDropped: %d | Gems: %s",
+                STATE.running and "BERJALAN" or "BERHENTI",
+                tostring(STATE.detail or "-"),
+                tostring(CFG.pack_name or "-"),
+                tonumber(CFG.pack_price) or 0,
+                tonumber(STATE.packs_bought) or 0,
+                (CFG.target_packs > 0) and tostring(CFG.target_packs) or "Sampai Habis",
+                tonumber(STATE.items_dropped) or 0,
+                gemStr)
+            if sendDialog then
+                pcall(sendDialog, { title = "Bot Status", alias = "bp_status_live_pop", message = msg })
+            else
+                notifyUser(msg)
+            end
+        elseif name == "bp_custom_quick" then
+            CFG.custom_quick_buf = trimStr(value)
+        elseif name == "bp_custom_title" then
+            CFG.custom_title_buf = trimStr(value)
+        elseif name == "bp_custom_code" then
+            CFG.custom_code_buf = trimStr(value)
+        elseif name == "bp_custom_ids" then
+            CFG.custom_ids_buf = trimStr(value)
+        elseif name == "bp_custom_price" then
+            CFG.custom_price_buf = trimStr(value)
+        elseif name == "bp_btn_add_custom_pack" then
+            handleAddCustomPackFromUI()
+        elseif name == "bp_btn_pick_custom_popup" then
+            if #CUSTOM_PACKS == 0 then
+                notifyUser("Belum ada Custom Pack lokal!")
+            else
+                local lines = {}
+                for i, cp in ipairs(CUSTOM_PACKS) do
+                    local pTxt = (tonumber(cp.price) or 0) > 0 and (tostring(cp.price) .. "g") or "0g"
+                    table.insert(lines, string.format("%d. %s [%s] (%s | ID: %s)", i, sanitizeDialogText(cp.title), sanitizeDialogText(cp.code), pTxt, cp.ids ~= "" and cp.ids or "Auto"))
+                end
+                if sendDialog then
+                    pcall(sendDialog, { title = string.format("Custom Pack (%d)", #CUSTOM_PACKS), alias = "bp_custom_live_pop", message = table.concat(lines, "\n") })
+                end
+            end
+        elseif name == "bp_btn_clear_custom_packs" then
+            CUSTOM_PACKS = {}
+            selectedCustomIdx = nil
+            saveCustomPacksToLocal()
+            reloadAllPackSources(false)
+            rebuildBuyAndCustomTabs()
+            notifyUser("Semua Custom Pack lokal berhasil dihapus.")
+        elseif name == "bp_pack_name" then
+            local newInput = trimStr(value)
+            local changed = (newInput:lower() ~= trimStr(CFG.pack_name):lower())
+            if changed then STATE.user_edited_price = false end
+            CFG.pack_name = newInput
+            if changed and newInput ~= "" then
+                local exact = findBestPackMatch(newInput)
+                if exact and (exact.code:lower() == newInput:lower() or exact.title:lower() == newInput:lower() or tonumber(newInput) ~= nil) then
+                    applySelectedPack(exact)
+                end
+            end
+        elseif name == "bp_auto_learn" then
+            CFG.auto_learn_items = (value == true or value == 1 or value == "true" or value == "1")
+        elseif name == "bp_item_ids" then
+            CFG.pack_item_ids_text = trimStr(value)
+        elseif name == "bp_pack_price" then
+            local n = tonumber((tostring(value):gsub("[,%s]", "")))
+            if n and n >= 0 then
+                CFG.pack_price = math.floor(n)
+                STATE.user_edited_price = true
+            end
+        elseif name == "bp_target_packs" then
+            local n = tonumber((tostring(value):gsub("[,%s]", "")))
+            if n and n >= 0 then
+                CFG.target_packs = math.floor(n)
+                STATE.user_set_target = (CFG.target_packs > 0)
+                checkWarnOver200Input()
+            end
+        elseif name == "bp_drop_world" then
+            CFG.drop_world = trimStr(value):upper()
+        elseif name == "bp_drop_door" then
+            CFG.drop_door = trimStr(value)
+        elseif name == "bp_btn_fill_cur_drop" then
+            local curW = getCurrentWorldSafe()
+            if curW ~= "" and curW ~= "EXIT" then
+                CFG.drop_world = curW
+                if editValue then pcall(editValue, "bp_drop_world", curW) end
+                notifyUser("Save World diisi world aktif: " .. curW)
+            else
+                notifyUser("Anda belum masuk ke dalam world!")
+            end
+        elseif name == "bp_drop_thresh" then
+            local n = tonumber(value)
+            if n and n >= 1 then CFG.drop_threshold = math.min(200, math.floor(n)) end
+        elseif name == "bp_auto_drop" then
+            CFG.auto_drop = (value == true or value == 1 or value == "true" or value == "1")
+            if not CFG.auto_drop then checkWarnOver200Input() end
+        elseif name == "bp_use_gl_drop" then
+            CFG.use_gl_drop = (value == true or value == 1 or value == "true" or value == "1")
+        elseif name == "bp_anti_retake" then
+            CFG.anti_retake = (value == true or value == 1 or value == "true" or value == "1")
+        elseif name == "bp_btn_set_drop_pos" then
+            local px, py = getPlayerTilePos()
+            if px and py then
+                CFG.drop_anchor_x = px
+                CFG.drop_anchor_y = py
+                notifyUser(string.format("Titik awal drop diset ke (%d, %d)", px, py))
+            else
+                notifyUser("Masuk ke world dulu untuk set posisi drop!")
+            end
+        elseif name == "bp_btn_reset_drop_pos" then
+            CFG.drop_anchor_x = 0
+            CFG.drop_anchor_y = 0
+            notifyUser("Titik awal drop direset ke otomatis (0,0)")
+        elseif name == "bp_max_stacks" then
+            local n = tonumber(value)
+            if n then CFG.max_stacks_per_tile = math.max(5, math.min(19, math.floor(n))) end
+        elseif name == "bp_delay_buy" then
+            local n = tonumber(value)
+            if n then CFG.delay_buy = math.max(500, math.floor(n)) end
+        elseif name == "bp_delay_drop" then
+            local n = tonumber(value)
+            if n then CFG.delay_drop = math.max(200, math.floor(n)) end
+        elseif name == "bp_delay_warp" then
+            local n = tonumber(value)
+            if n then CFG.delay_warp = math.max(2500, math.floor(n)) end
+        end
+
+        savePrefs(CFG)
+    end
+
+    function OnValue(vtype, name, value)
+        local ok, err = pcall(handleBuyPackUIValue, vtype, name, value)
+        if not ok then
+            logMsg("UI Err: " .. tostring(err))
+        end
+    end
+    onValue = OnValue
+    _G.OnValue = OnValue
+    _G.onValue = OnValue
+
+    ensureHooks()
+    if addHook then
+        pcall(addHook, OnValue, "onvalue")
+    end
+
+    pcall(buildUI)
+
+    if setOnValue then
+        for _, aliasName in ipairs(ALL_BP_ALIASES) do
+            registerSingleAlias(aliasName)
+        end
+    end
+
+    if applyHook then
+        pcall(applyHook)
+    end
 end
 
-if applyHook then
-    pcall(applyHook)
-end
+initBuyPackNativeUI()
