@@ -41,7 +41,6 @@ end
 local function getConfigFilePaths()
     return getNamedFilePaths("boren_df_config.txt")
 end
-end
 
 local function readRawConfigFile(fpath)
     if not io or not io.open then return nil end
