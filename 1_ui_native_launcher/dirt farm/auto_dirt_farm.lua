@@ -6984,38 +6984,36 @@ local function formatLiveListBody(items, emptyText, withStatus)
 end
 
 local function createNativeUI(subName, iconName)
-    local ui = (UserInterface and UserInterface.new) and UserInterface.new(subName, iconName) or { sub_name = subName, icon = iconName, menu = {} }
-    if not ui.addLabelApp then function ui:addLabelApp(text, icon) table.insert(self.menu, { type = "labelapp", text = text, icon = icon or "" }); return self end end
-    if not ui.addLabel then function ui:addLabel(text) table.insert(self.menu, { type = "label", text = text }); return self end end
-    if not ui.addDivider then function ui:addDivider() table.insert(self.menu, { type = "divider" }); return self end end
-    if not ui.addToggle then function ui:addToggle(text, default, alias, autosave) table.insert(self.menu, { type = "toggle", text = text, default = default == true, alias = alias, autosave = autosave == true }); return self end end
-    if not ui.addToggleButton then function ui:addToggleButton(text, default, alias) table.insert(self.menu, { type = "toggle_button", text = text, default = default == true, alias = alias }); return self end end
-    if not ui.addButton then function ui:addButton(text, alias) table.insert(self.menu, { type = "button", text = text, alias = alias }); return self end end
-    if not ui.addInputString then function ui:addInputString(text, default, label, placeholder, icon, alias) table.insert(self.menu, { type = "input_string", text = text, default = default or "", label = label or "Text", placeholder = placeholder or "", icon = icon or "", alias = alias }); return self end end
-    if not ui.addInputInt then function ui:addInputInt(text, default, label, placeholder, icon, alias) table.insert(self.menu, { type = "input_int", text = text, default = tostring(default or "0"), label = label or "Value", placeholder = placeholder or "0", icon = icon or "", alias = alias }); return self end end
-    if not ui.addSlider then function ui:addSlider(text, minVal, maxVal, defaultVal, stepVal, useDot, alias) table.insert(self.menu, { type = "slider", text = text, min = minVal, max = maxVal, default = defaultVal, step = stepVal, use_dot = useDot == true, alias = alias }); return self end end
-    if not ui.addTooltip then function ui:addTooltip(text, supportText, icon, background) table.insert(self.menu, { type = "tooltip", text = text, support_text = supportText or "", icon = icon or "Info", background = background == true }); return self end end
-    if not ui.addItemPicker then function ui:addItemPicker(text, item, default, alias) table.insert(self.menu, { type = "item_picker", text = text, item = item or "Blank", default = tostring(default or "0"), alias = alias }); return self end end
-    if not ui.addDisplayList then function ui:addDisplayList(text, default, alias) table.insert(self.menu, { type = "display_list", text = text, default = default or "Default", alias = alias }); return self end end
-    if not ui.addExpandableToggle then
-        function ui:addExpandableToggle(text, default, alias, alwaysExpand, background)
-            local obj = { type = "expandable_toggle", text = text, default = default == true, alias = alias, always_expand = alwaysExpand == true, background = background == true, list_child = {} }
-            table.insert(self.menu, obj)
-            return obj
-        end
+    if UserInterface and UserInterface.new then
+        return UserInterface.new(subName, iconName)
     end
-    if not ui.addChildButton then function ui:addChildButton(parentList, text, alias) if type(parentList) == "table" then table.insert(parentList, { type = "button", text = text, alias = alias }) end; return self end end
-    if not ui.addChildToggle then function ui:addChildToggle(parentList, text, default, alias, autosave, background) if type(parentList) == "table" then table.insert(parentList, { type = "toggle", text = text, default = default == true, alias = alias, autosave = autosave == true, background = background == true }) end; return self end end
-    if not ui.addDialog then function ui:addDialog(text, supportText, menuItems) local d = { type = "dialog", text = text, support_text = supportText or "", menu = menuItems or {} }; table.insert(self.menu, d); return d end end
-    if not ui.addChildLabel then function ui:addChildLabel(parentMenu, text) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "label", text = text }) end; return self end end
-    if not ui.addChildDivider then function ui:addChildDivider(parentMenu) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "divider" }) end; return self end end
-    if not ui.addChildInputString then function ui:addChildInputString(parentMenu, text, default, label, placeholder, icon, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "input_string", text = text, default = default or "", label = label or "Text", placeholder = placeholder or "", icon = icon or "", alias = alias }) end; return self end end
-    if not ui.addChildInputInt then function ui:addChildInputInt(parentMenu, text, default, label, placeholder, icon, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "input_int", text = text, default = tostring(default or "0"), label = label or "Value", placeholder = placeholder or "0", icon = icon or "", alias = alias }) end; return self end end
-    if not ui.addChildSlider then function ui:addChildSlider(parentMenu, text, minVal, maxVal, defaultVal, stepVal, useDot, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "slider", text = text, min = minVal, max = maxVal, default = defaultVal, step = stepVal, use_dot = useDot == true, alias = alias }) end; return self end end
-    if not ui.addChildTooltip then function ui:addChildTooltip(parentMenu, text, supportText, icon, background) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "tooltip", text = text, support_text = supportText or "", icon = icon or "Info", background = background == true }) end; return self end end
-    if not ui.addChildItemPicker then function ui:addChildItemPicker(parentMenu, text, item, default, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "item_picker", text = text, item = item or "Blank", default = tostring(default or "0"), alias = alias }) end; return self end end
-    if not ui.addChildDisplayList then function ui:addChildDisplayList(parentMenu, text, default, alias) if type(parentMenu) == "table" then table.insert(parentMenu, { type = "display_list", text = text, default = default or "Default", alias = alias }) end; return self end end
-    if not ui.generateJSON then function ui:generateJSON() return jsonEncode({ sub_name = self.sub_name, icon = self.icon, menu = self.menu }) end end
+    local ui = { sub_name = subName, icon = iconName, menu = {} }
+    function ui:addLabelApp(text, icon) table.insert(self.menu, { type = "labelapp", text = text, icon = icon or "" }); return self end
+    function ui:addLabel(text) table.insert(self.menu, { type = "label", text = text }); return self end
+    function ui:addDivider() table.insert(self.menu, { type = "divider" }); return self end
+    function ui:addToggle(text, default, alias, autosave) table.insert(self.menu, { type = "toggle", text = text, default = default == true, alias = alias, autosave = autosave == true }); return self end
+    function ui:addToggleButton(text, default, alias) table.insert(self.menu, { type = "toggle_button", text = text, default = default == true, alias = alias }); return self end
+    function ui:addButton(text, alias) table.insert(self.menu, { type = "button", text = text, alias = alias }); return self end
+    function ui:addInputString(text, default, label, placeholder, icon, alias) table.insert(self.menu, { type = "input_string", text = text, default = default or "", label = label or "Text", placeholder = placeholder or "", icon = icon or "", alias = alias }); return self end
+    function ui:addInputInt(text, default, label, placeholder, icon, alias) table.insert(self.menu, { type = "input_int", text = text, default = tostring(default or "0"), label = label or "Value", placeholder = placeholder or "0", icon = icon or "", alias = alias }); return self end
+    function ui:addSlider(text, minVal, maxVal, defaultVal, stepVal, useDot, alias) table.insert(self.menu, { type = "slider", text = text, min = minVal, max = maxVal, default = defaultVal, step = stepVal, use_dot = useDot == true, alias = alias }); return self end
+    function ui:addTooltip(text, supportText, icon, background) table.insert(self.menu, { type = "tooltip", text = text, support_text = supportText or "", icon = icon or "Info", background = background == true }); return self end
+    function ui:addItemPicker(text, item, default, alias) table.insert(self.menu, { type = "item_picker", text = text, item = item or "Blank", default = tostring(default or "0"), alias = alias }); return self end
+    function ui:addDisplayList(text, default, alias) table.insert(self.menu, { type = "display_list", text = text, default = default or "Default", alias = alias }); return self end
+    function ui:addExpandableToggle(text, default, alias, alwaysExpand, background)
+        local obj = { type = "expandable_toggle", text = text, default = default == true, alias = alias, always_expand = alwaysExpand == true, background = background == true, list_child = {} }
+        table.insert(self.menu, obj)
+        return obj
+    end
+    function ui:addDialog(text, supportText, menuItems) local d = { type = "dialog", text = text, support_text = supportText or "", menu = menuItems or {} }; table.insert(self.menu, d); return d end
+    function ui:addChildInputString(parentMenu, text, default, label, placeholder, icon, alias) table.insert(parentMenu, { type = "input_string", text = text, default = default or "", label = label or "Text", placeholder = placeholder or "", icon = icon or "", alias = alias }); return self end
+    function ui:addChildInputInt(parentMenu, text, default, label, placeholder, icon, alias) table.insert(parentMenu, { type = "input_int", text = text, default = tostring(default or "0"), label = label or "Value", placeholder = placeholder or "0", icon = icon or "", alias = alias }); return self end
+    function ui:addChildSlider(parentMenu, text, minVal, maxVal, defaultVal, stepVal, useDot, alias) table.insert(parentMenu, { type = "slider", text = text, min = minVal, max = maxVal, default = defaultVal, step = stepVal, use_dot = useDot == true, alias = alias }); return self end
+    function ui:addChildTooltip(parentMenu, text, supportText, icon, background) table.insert(parentMenu, { type = "tooltip", text = text, support_text = supportText or "", icon = icon or "Info", background = background == true }); return self end
+    function ui:addChildItemPicker(parentMenu, text, item, default, alias) table.insert(parentMenu, { type = "item_picker", text = text, item = item or "Blank", default = tostring(default or "0"), alias = alias }); return self end
+    function ui:addChildButton(parentList, text, alias) table.insert(parentList, { type = "button", text = text, alias = alias }); return self end
+    function ui:addChildToggle(parentList, text, default, alias) table.insert(parentList, { type = "toggle", text = text, default = default == true, alias = alias }); return self end
+    function ui:generateJSON() return jsonEncode({ sub_name = self.sub_name, icon = self.icon, menu = self.menu }) end
     return ui
 end
 
@@ -7026,55 +7024,87 @@ local registerSingleAlias
 local function buildWorldTabJSON()
     local uiWorld = createNativeUI("1. Worlds", "PlayArrow")
     uiWorld:addLabelApp("Boren Dirt Farm", "Storefront")
-    if uiWorld.addExpandableToggle and uiWorld.addChildToggle then
-        local runCard = uiWorld:addExpandableToggle("Start / Stop", STATE.running, "df_run_power", false, true)
-        uiWorld:addChildToggle(runCard.list_child, "Pause Bot", STATE.paused, "df_pause_toggle")
-    else
-        uiWorld:addToggleButton("Start / Stop", STATE.running, "df_run_power")
-        uiWorld:addToggle("Pause Bot", STATE.paused, "df_pause_toggle", false)
-    end
+    uiWorld:addToggleButton("Start / Stop", STATE.running, "df_run_power")
+    uiWorld:addToggle("Pause Bot", STATE.paused, "df_pause_toggle", false)
 
-    local dlgWorldList = uiWorld:addDialog("World List", "Pilih world dari daftar untuk Edit atau Hapus", {})
-    local wm = dlgWorldList.menu
-    local wTotal = #(CFG.world_list or {})
-    if wTotal == 0 then
-        uiWorld:addChildLabel(wm, "(Daftar world masih kosong)")
-    else
-        for i, entry in ipairs(CFG.world_list) do
-            local st = (entry.done or entry.status == "DONE") and "DONE" or (entry.status or "ANTRI")
-            local dStr = (entry.door and entry.door ~= "") and (" (" .. tostring(entry.door) .. ")") or ""
-            local lbl = string.format("%d. %s%s - %s", i, tostring(entry.name), dStr, st)
-            uiWorld:addChildToggle(wm, lbl, UI_EDIT_STATE.wl_idx == i, "df_wl_pick_" .. tostring(i), false)
+    if uiWorld.addDialog then
+        local dlgWorldList = uiWorld:addDialog("World List", "Pilih world dari daftar untuk Edit atau Hapus", {})
+        if dlgWorldList and dlgWorldList.menu then
+            local wm = dlgWorldList.menu
+            local wTotal = #(CFG.world_list or {})
+            if wTotal == 0 then
+                if uiWorld.addChildTooltip then
+                    uiWorld:addChildTooltip(wm, "World List Kosong", "Tambahkan world lewat 'World Setup' lalu pilih dari daftar.", "Info", false)
+                end
+            elseif uiWorld.addChildToggle then
+                for i, entry in ipairs(CFG.world_list) do
+                    local st = (entry.done or entry.status == "DONE") and "DONE" or (entry.status or "ANTRI")
+                    local dStr = (entry.door and entry.door ~= "") and (" (" .. tostring(entry.door) .. ")") or ""
+                    local lbl = string.format("%d. %s%s - %s", i, tostring(entry.name), dStr, st)
+                    uiWorld:addChildToggle(wm, lbl, UI_EDIT_STATE.wl_idx == i, "df_wl_pick_" .. tostring(i))
+                end
+            end
+            if uiWorld.addChildInputString then
+                uiWorld:addChildInputString(wm, "New World", UI_EDIT_STATE.wl_world or "", "World", "NEWWORLD", "Public", "df_wl_edit_world")
+                uiWorld:addChildInputString(wm, "New Door ID", UI_EDIT_STATE.wl_door or "", "Door ID", "Optional", "DoorFront", "df_wl_edit_door")
+            end
+            if uiWorld.addChildToggle then
+                uiWorld:addChildToggle(wm, "Delete Selected", UI_EDIT_STATE.wl_del == true, "df_wl_edit_del")
+            end
+            if uiWorld.addChildButton then
+                uiWorld:addChildButton(wm, "Apply Edit / Delete", "df_btn_wl_apply")
+                uiWorld:addChildButton(wm, "View Live List", "df_btn_wl_live")
+            end
+        end
+
+        local dlgWorldSetup = uiWorld:addDialog("World Setup", "Tambah world, isi world aktif, atau hapus antrean", {})
+        if dlgWorldSetup and dlgWorldSetup.menu then
+            local ws = dlgWorldSetup.menu
+            if uiWorld.addChildInputString then
+                uiWorld:addChildInputString(ws, "Target World", CFG.manual_world_text or "", "World", "WORLD1", "Public", "df_manual_world_input")
+                uiWorld:addChildInputString(ws, "Door ID", CFG.manual_door_text or "", "Door ID", "Optional", "DoorFront", "df_manual_door_input")
+            end
+            if uiWorld.addChildButton then
+                uiWorld:addChildButton(ws, "Use Current World", "df_btn_fill_cur_world")
+                uiWorld:addChildButton(ws, "Clear World Queue", "df_btn_clear_worlds")
+                uiWorld:addChildButton(ws, "+ Add World", "df_btn_add_world")
+            end
+        end
+
+        local dlgFindWorld = uiWorld:addDialog("Find World", "Cari world kosong acak otomatis", {})
+        if dlgFindWorld and dlgFindWorld.menu then
+            local fw = dlgFindWorld.menu
+            if uiWorld.addChildToggle then
+                uiWorld:addChildToggle(fw, "Find World Mode", CFG.world_mode == "random", "df_world_random")
+            end
+            if uiWorld.addChildTooltip then
+                uiWorld:addChildTooltip(fw, "Warning", "Jika world acak sudah terkunci (WL/SL/BL/DL/lainnya), bot otomatis skip & cari lagi.", "Error", false)
+            end
+            if uiWorld.addChildInputInt then
+                uiWorld:addChildInputInt(fw, "Target Count", tostring(CFG.random_target_count), "Target", "5", "FormatListNumbered", "df_random_target")
+            elseif uiWorld.addChildInputString then
+                uiWorld:addChildInputString(fw, "Target Count", tostring(CFG.random_target_count), "Target", "5", "FormatListNumbered", "df_random_target")
+            end
+            if uiWorld.addChildSlider then
+                uiWorld:addChildSlider(fw, "Name Length", 4, 10, CFG.random_length, 1, false, "df_random_len")
+            end
+            if uiWorld.addChildToggle then
+                uiWorld:addChildToggle(fw, "Mix Numbers", CFG.random_use_numbers, "df_random_num")
+            end
+        end
+
+        local dlgBackup = uiWorld:addDialog("File Backup", "Simpan & muat list world dari file .txt", {})
+        if dlgBackup and dlgBackup.menu then
+            local fb = dlgBackup.menu
+            if uiWorld.addChildInputString then
+                uiWorld:addChildInputString(fb, "File Name", CFG.world_file_name or "boren_df_worlds.txt", "File", "boren_df_worlds.txt", "Description", "df_world_file")
+            end
+            if uiWorld.addChildButton then
+                uiWorld:addChildButton(fb, "Save to File", "df_btn_save_worlds")
+                uiWorld:addChildButton(fb, "Load from File", "df_btn_load_worlds")
+            end
         end
     end
-    uiWorld:addChildDivider(wm)
-    uiWorld:addChildInputString(wm, "New World", UI_EDIT_STATE.wl_world or "", "World", "NEWWORLD", "Public", "df_wl_edit_world")
-    uiWorld:addChildInputString(wm, "New Door ID", UI_EDIT_STATE.wl_door or "", "Door ID", "Optional", "DoorFront", "df_wl_edit_door")
-    uiWorld:addChildToggle(wm, "Delete Selected", UI_EDIT_STATE.wl_del == true, "df_wl_edit_del", false)
-    uiWorld:addChildButton(wm, "Apply Edit / Delete", "df_btn_wl_apply")
-    uiWorld:addChildButton(wm, "View Live List", "df_btn_wl_live")
-
-    local dlgWorldSetup = uiWorld:addDialog("World Setup", "Tambah world, isi world aktif, atau hapus antrean", {})
-    local ws = dlgWorldSetup.menu
-    uiWorld:addChildInputString(ws, "Target World", CFG.manual_world_text or "", "World", "WORLD1", "Public", "df_manual_world_input")
-    uiWorld:addChildInputString(ws, "Door ID", CFG.manual_door_text or "", "Door ID", "Optional", "DoorFront", "df_manual_door_input")
-    uiWorld:addChildButton(ws, "Use Current World", "df_btn_fill_cur_world")
-    uiWorld:addChildButton(ws, "Clear World Queue", "df_btn_clear_worlds")
-    uiWorld:addChildButton(ws, "+ Add World", "df_btn_add_world")
-
-    local dlgFindWorld = uiWorld:addDialog("Find World", "Cari world kosong acak otomatis", {})
-    local fw = dlgFindWorld.menu
-    uiWorld:addChildToggle(fw, "Find World Mode", CFG.world_mode == "random", "df_world_random", true)
-    uiWorld:addChildTooltip(fw, "Warning", "Jika world acak sudah terkunci (WL/SL/BL/DL/lainnya), bot otomatis skip & cari lagi.", "Error", false)
-    uiWorld:addChildInputInt(fw, "Target Count", tostring(CFG.random_target_count), "Target", "5", "FormatListNumbered", "df_random_target")
-    uiWorld:addChildSlider(fw, "Name Length", 4, 10, CFG.random_length, 1, false, "df_random_len")
-    uiWorld:addChildToggle(fw, "Mix Numbers", CFG.random_use_numbers, "df_random_num", true)
-
-    local dlgBackup = uiWorld:addDialog("File Backup", "Simpan & muat list world dari file .txt", {})
-    local fb = dlgBackup.menu
-    uiWorld:addChildInputString(fb, "File Name", CFG.world_file_name or "boren_df_worlds.txt", "File", "boren_df_worlds.txt", "Description", "df_world_file")
-    uiWorld:addChildButton(fb, "Save to File", "df_btn_save_worlds")
-    uiWorld:addChildButton(fb, "Load from File", "df_btn_load_worlds")
 
     return uiWorld:generateJSON()
 end
@@ -7083,70 +7113,116 @@ local function buildStorageTabJSON()
     local uiStorage = createNativeUI("3. Storage", "Inventory")
     uiStorage:addLabelApp("Storage & Saving", "Inventory")
 
-    local dlgToolSetup = uiStorage:addDialog("Tool Storage Setup", "Tambah & kelola gudang alat", {})
-    local ts = dlgToolSetup.menu
-    uiStorage:addChildInputString(ts, "Tool World", CFG.storage_pack_world or "", "World", "TOOLWORLD", "Public", "df_pack_w")
-    uiStorage:addChildTooltip(ts, "Warning", "Tempat mengambil WL, SL, Jammer, Door, Blocker, dan Platform.", "Error", false)
-    uiStorage:addChildInputString(ts, "Door ID", CFG.storage_pack_door or "", "Door ID", "Optional", "DoorFront", "df_pack_d")
-    uiStorage:addChildButton(ts, "Use Current World", "df_btn_fill_cur_tool")
-    uiStorage:addChildButton(ts, "Clear Tool List", "df_btn_clear_tool_direct")
-    uiStorage:addChildButton(ts, "+ Add Tool Storage", "df_btn_add_tool_direct")
+    if uiStorage.addDialog then
+        local dlgToolSetup = uiStorage:addDialog("Tool Storage Setup", "Tambah & kelola gudang alat", {})
+        if dlgToolSetup and dlgToolSetup.menu then
+            local ts = dlgToolSetup.menu
+            if uiStorage.addChildInputString then
+                uiStorage:addChildInputString(ts, "Tool World", CFG.storage_pack_world or "", "World", "TOOLWORLD", "Public", "df_pack_w")
+            end
+            if uiStorage.addChildTooltip then
+                uiStorage:addChildTooltip(ts, "Warning", "Tempat mengambil WL, SL, Jammer, Door, Blocker, dan Platform.", "Error", false)
+            end
+            if uiStorage.addChildInputString then
+                uiStorage:addChildInputString(ts, "Door ID", CFG.storage_pack_door or "", "Door ID", "Optional", "DoorFront", "df_pack_d")
+            end
+            if uiStorage.addChildButton then
+                uiStorage:addChildButton(ts, "Use Current World", "df_btn_fill_cur_tool")
+                uiStorage:addChildButton(ts, "Clear Tool List", "df_btn_clear_tool_direct")
+                uiStorage:addChildButton(ts, "+ Add Tool Storage", "df_btn_add_tool_direct")
+            end
+        end
 
-    local dlgToolList = uiStorage:addDialog("Tool List", "Pilih Tool Storage untuk Edit atau Hapus", {})
-    local tl = dlgToolList.menu
-    local tTotal = #(CFG.storage_tool_list or {})
-    if tTotal == 0 then
-        uiStorage:addChildLabel(tl, "(Daftar Tool Storage kosong)")
-    else
-        for i, entry in ipairs(CFG.storage_tool_list) do
-            local dStr = (entry.door and entry.door ~= "") and (" (" .. tostring(entry.door) .. ")") or ""
-            uiStorage:addChildToggle(tl, string.format("%d. %s%s", i, tostring(entry.name), dStr), UI_EDIT_STATE.tl_idx == i, "df_tl_pick_" .. tostring(i), false)
+        local dlgToolList = uiStorage:addDialog("Tool List", "Pilih Tool Storage untuk Edit atau Hapus", {})
+        if dlgToolList and dlgToolList.menu then
+            local tl = dlgToolList.menu
+            local tTotal = #(CFG.storage_tool_list or {})
+            if tTotal == 0 then
+                if uiStorage.addChildTooltip then
+                    uiStorage:addChildTooltip(tl, "Tool List Kosong", "Tambahkan Tool Storage lewat 'Tool Storage Setup'.", "Info", false)
+                end
+            elseif uiStorage.addChildToggle then
+                for i, entry in ipairs(CFG.storage_tool_list) do
+                    local dStr = (entry.door and entry.door ~= "") and (" (" .. tostring(entry.door) .. ")") or ""
+                    uiStorage:addChildToggle(tl, string.format("%d. %s%s", i, tostring(entry.name), dStr), UI_EDIT_STATE.tl_idx == i, "df_tl_pick_" .. tostring(i))
+                end
+            end
+            if uiStorage.addChildInputString then
+                uiStorage:addChildInputString(tl, "New World", UI_EDIT_STATE.tl_world or "", "World", "NEWTOOL", "Public", "df_tl_edit_world")
+                uiStorage:addChildInputString(tl, "New Door ID", UI_EDIT_STATE.tl_door or "", "Door ID", "Optional", "DoorFront", "df_tl_edit_door")
+            end
+            if uiStorage.addChildToggle then
+                uiStorage:addChildToggle(tl, "Delete Selected", UI_EDIT_STATE.tl_del == true, "df_tl_edit_del")
+            end
+            if uiStorage.addChildButton then
+                uiStorage:addChildButton(tl, "Apply Edit / Delete", "df_btn_tl_apply")
+                uiStorage:addChildButton(tl, "View Live List", "df_btn_tl_live")
+            end
+        end
+
+        local dlgSeedSetup = uiStorage:addDialog("Seed Storage Setup", "Tambah & kelola gudang seed/block", {})
+        if dlgSeedSetup and dlgSeedSetup.menu then
+            local ss = dlgSeedSetup.menu
+            if uiStorage.addChildInputString then
+                uiStorage:addChildInputString(ss, "Seed World", CFG.storage_seed_world or "", "World", "SEEDWORLD", "Public", "df_seed_w")
+                uiStorage:addChildInputString(ss, "Door ID", CFG.storage_seed_door or "", "Door ID", "Optional", "DoorFront", "df_seed_d")
+            end
+            if uiStorage.addChildButton then
+                uiStorage:addChildButton(ss, "Use Current World", "df_btn_fill_cur_seed")
+                uiStorage:addChildButton(ss, "Clear Seed List", "df_btn_clear_seed_direct")
+                uiStorage:addChildButton(ss, "+ Add Seed Storage", "df_btn_add_seed_direct")
+            end
+        end
+
+        local dlgSeedList = uiStorage:addDialog("Seed List", "Pilih Seed Storage untuk Edit atau Hapus", {})
+        if dlgSeedList and dlgSeedList.menu then
+            local sl = dlgSeedList.menu
+            local sTotal = #(CFG.storage_seed_list or {})
+            if sTotal == 0 then
+                if uiStorage.addChildTooltip then
+                    uiStorage:addChildTooltip(sl, "Seed List Kosong", "Tambahkan Seed Storage lewat 'Seed Storage Setup'.", "Info", false)
+                end
+            elseif uiStorage.addChildToggle then
+                for i, entry in ipairs(CFG.storage_seed_list) do
+                    local dStr = (entry.door and entry.door ~= "") and (" (" .. tostring(entry.door) .. ")") or ""
+                    uiStorage:addChildToggle(sl, string.format("%d. %s%s", i, tostring(entry.name), dStr), UI_EDIT_STATE.sl_idx == i, "df_sl_pick_" .. tostring(i))
+                end
+            end
+            if uiStorage.addChildInputString then
+                uiStorage:addChildInputString(sl, "New World", UI_EDIT_STATE.sl_world or "", "World", "NEWSEED", "Public", "df_sl_edit_world")
+                uiStorage:addChildInputString(sl, "New Door ID", UI_EDIT_STATE.sl_door or "", "Door ID", "Optional", "DoorFront", "df_sl_edit_door")
+            end
+            if uiStorage.addChildToggle then
+                uiStorage:addChildToggle(sl, "Delete Selected", UI_EDIT_STATE.sl_del == true, "df_sl_edit_del")
+            end
+            if uiStorage.addChildButton then
+                uiStorage:addChildButton(sl, "Apply Edit / Delete", "df_btn_sl_apply")
+                uiStorage:addChildButton(sl, "View Live List", "df_btn_sl_live")
+            end
+        end
+
+        local dlgSaveRules = uiStorage:addDialog("Save Rules", "Atur item & batas penyimpanan otomatis", {})
+        if dlgSaveRules and dlgSaveRules.menu then
+            local sr = dlgSaveRules.menu
+            if uiStorage.addChildInputInt then
+                uiStorage:addChildInputInt(sr, "Seed Threshold", tostring(CFG.save_seed_threshold or 180), "Limit", "180", "FormatListNumbered", "df_seed_thresh")
+            end
+            if uiStorage.addChildToggle then
+                uiStorage:addChildToggle(sr, "Save Dirt Seed", CFG.save_dirt_seed, "df_save_dirt")
+                uiStorage:addChildToggle(sr, "Save Cave Seed", CFG.save_cave_seed, "df_save_cave")
+                uiStorage:addChildToggle(sr, "Save Lava Seed", CFG.save_lava_seed, "df_save_lava")
+                uiStorage:addChildToggle(sr, "Save Rock Seed", CFG.save_rock_seed, "df_save_rock")
+                uiStorage:addChildToggle(sr, "Save Lava Block", CFG.save_lava_block, "df_save_lava_block")
+                uiStorage:addChildToggle(sr, "Custom Save Item", CFG.use_custom_save, "df_use_custom_save")
+            end
+            if uiStorage.addChildItemPicker then
+                uiStorage:addChildItemPicker(sr, "Save Item", ITEM_NAME_CACHE[CFG.custom_save_itemid] or resolveItemName(CFG.custom_save_itemid), tostring(CFG.custom_save_itemid), "df_pick_save_item")
+            end
+            if uiStorage.addChildButton then
+                uiStorage:addChildButton(sr, "Test Drop", "df_btn_test_drop")
+            end
         end
     end
-    uiStorage:addChildDivider(tl)
-    uiStorage:addChildInputString(tl, "New World", UI_EDIT_STATE.tl_world or "", "World", "NEWTOOL", "Public", "df_tl_edit_world")
-    uiStorage:addChildInputString(tl, "New Door ID", UI_EDIT_STATE.tl_door or "", "Door ID", "Optional", "DoorFront", "df_tl_edit_door")
-    uiStorage:addChildToggle(tl, "Delete Selected", UI_EDIT_STATE.tl_del == true, "df_tl_edit_del", false)
-    uiStorage:addChildButton(tl, "Apply Edit / Delete", "df_btn_tl_apply")
-    uiStorage:addChildButton(tl, "View Live List", "df_btn_tl_live")
-
-    local dlgSeedSetup = uiStorage:addDialog("Seed Storage Setup", "Tambah & kelola gudang seed/block", {})
-    local ss = dlgSeedSetup.menu
-    uiStorage:addChildInputString(ss, "Seed World", CFG.storage_seed_world or "", "World", "SEEDWORLD", "Public", "df_seed_w")
-    uiStorage:addChildInputString(ss, "Door ID", CFG.storage_seed_door or "", "Door ID", "Optional", "DoorFront", "df_seed_d")
-    uiStorage:addChildButton(ss, "Use Current World", "df_btn_fill_cur_seed")
-    uiStorage:addChildButton(ss, "Clear Seed List", "df_btn_clear_seed_direct")
-    uiStorage:addChildButton(ss, "+ Add Seed Storage", "df_btn_add_seed_direct")
-
-    local dlgSeedList = uiStorage:addDialog("Seed List", "Pilih Seed Storage untuk Edit atau Hapus", {})
-    local sl = dlgSeedList.menu
-    local sTotal = #(CFG.storage_seed_list or {})
-    if sTotal == 0 then
-        uiStorage:addChildLabel(sl, "(Daftar Seed Storage kosong)")
-    else
-        for i, entry in ipairs(CFG.storage_seed_list) do
-            local dStr = (entry.door and entry.door ~= "") and (" (" .. tostring(entry.door) .. ")") or ""
-            uiStorage:addChildToggle(sl, string.format("%d. %s%s", i, tostring(entry.name), dStr), UI_EDIT_STATE.sl_idx == i, "df_sl_pick_" .. tostring(i), false)
-        end
-    end
-    uiStorage:addChildDivider(sl)
-    uiStorage:addChildInputString(sl, "New World", UI_EDIT_STATE.sl_world or "", "World", "NEWSEED", "Public", "df_sl_edit_world")
-    uiStorage:addChildInputString(sl, "New Door ID", UI_EDIT_STATE.sl_door or "", "Door ID", "Optional", "DoorFront", "df_sl_edit_door")
-    uiStorage:addChildToggle(sl, "Delete Selected", UI_EDIT_STATE.sl_del == true, "df_sl_edit_del", false)
-    uiStorage:addChildButton(sl, "Apply Edit / Delete", "df_btn_sl_apply")
-    uiStorage:addChildButton(sl, "View Live List", "df_btn_sl_live")
-
-    local dlgSaveRules = uiStorage:addDialog("Save Rules", "Atur item & batas penyimpanan otomatis", {})
-    local sr = dlgSaveRules.menu
-    uiStorage:addChildInputInt(sr, "Seed Threshold", tostring(CFG.save_seed_threshold or 180), "Limit", "180", "FormatListNumbered", "df_seed_thresh")
-    uiStorage:addChildToggle(sr, "Save Dirt Seed", CFG.save_dirt_seed, "df_save_dirt", true)
-    uiStorage:addChildToggle(sr, "Save Cave Seed", CFG.save_cave_seed, "df_save_cave", true)
-    uiStorage:addChildToggle(sr, "Save Lava Seed", CFG.save_lava_seed, "df_save_lava", true)
-    uiStorage:addChildToggle(sr, "Save Rock Seed", CFG.save_rock_seed, "df_save_rock", true)
-    uiStorage:addChildToggle(sr, "Save Lava Block", CFG.save_lava_block, "df_save_lava_block", true)
-    uiStorage:addChildToggle(sr, "Custom Save Item", CFG.use_custom_save, "df_use_custom_save", true)
-    uiStorage:addChildItemPicker(sr, "Save Item", ITEM_NAME_CACHE[CFG.custom_save_itemid] or resolveItemName(CFG.custom_save_itemid), tostring(CFG.custom_save_itemid), "df_pick_save_item")
-    uiStorage:addChildButton(sr, "Test Drop", "df_btn_test_drop")
 
     return uiStorage:generateJSON()
 end
@@ -7160,96 +7236,184 @@ local function registerNativeBorenStoreUI()
     -- Tab 2: Lock & Door
     local uiLock = createNativeUI("2. Lock & Door", "Lock")
     uiLock:addLabelApp("Lock & Door Setup", "Lock")
-    local dlgLock = uiLock:addDialog("Lock Rules", "Atur WL, SL, Jammer, dan Ignore Lock", {})
-    local lm = dlgLock.menu
-    uiLock:addChildToggle(lm, "Ignore Lock", CFG.ignore_lock, "df_ignore_lock", true)
-    uiLock:addChildTooltip(lm, "Warning", "Jika aktif, bot tetap memproses world tanpa memasang/mengecek WL baru.", "Error", false)
-    uiLock:addChildToggle(lm, "World Lock (WL)", CFG.use_wl, "df_use_wl", true)
-    uiLock:addChildToggle(lm, "WL Public", CFG.wl_public, "df_wl_public", true)
-    uiLock:addChildDivider(lm)
-    uiLock:addChildToggle(lm, "Small Lock (SL)", CFG.use_sl, "df_use_sl", true)
-    uiLock:addChildToggle(lm, "SL Ignore Air", CFG.sl_ignore_air, "df_sl_ignore", true)
-    uiLock:addChildToggle(lm, "SL Public", CFG.sl_public, "df_sl_public", true)
-    uiLock:addChildDivider(lm)
-    uiLock:addChildToggle(lm, "Signal Jammer", CFG.use_jammer, "df_use_jammer", true)
+    if uiLock.addDialog then
+        local dlgLock = uiLock:addDialog("Lock Rules", "Atur WL, SL, Jammer, dan Ignore Lock", {})
+        if dlgLock and dlgLock.menu then
+            local lm = dlgLock.menu
+            if uiLock.addChildToggle then
+                uiLock:addChildToggle(lm, "Ignore Lock", CFG.ignore_lock, "df_ignore_lock")
+            end
+            if uiLock.addChildTooltip then
+                uiLock:addChildTooltip(lm, "Warning", "Jika aktif, bot tetap memproses world tanpa memasang/mengecek WL baru.", "Error", false)
+            end
+            if uiLock.addChildToggle then
+                uiLock:addChildToggle(lm, "World Lock (WL)", CFG.use_wl, "df_use_wl")
+                uiLock:addChildToggle(lm, "WL Public", CFG.wl_public, "df_wl_public")
+                uiLock:addChildToggle(lm, "Small Lock (SL)", CFG.use_sl, "df_use_sl")
+                uiLock:addChildToggle(lm, "SL Ignore Air", CFG.sl_ignore_air, "df_sl_ignore")
+                uiLock:addChildToggle(lm, "SL Public", CFG.sl_public, "df_sl_public")
+                uiLock:addChildToggle(lm, "Signal Jammer", CFG.use_jammer, "df_use_jammer")
+            end
+        end
 
-    local dlgDoor = uiLock:addDialog("Door ID Setup", "Atur Door ID, Label, dan Delay", {})
-    local dm = dlgDoor.menu
-    uiLock:addChildToggle(dm, "Place Door ID", CFG.use_id_door, "df_use_id_door", true)
-    uiLock:addChildItemPicker(dm, "Door Item", idDoorName, tostring(CFG.id_door_itemid), "df_pick_id_door")
-    uiLock:addChildInputString(dm, "Door ID", CFG.door_id, "ID", "DIRTFARM", "Key", "df_door_id")
-    uiLock:addChildInputString(dm, "Door Label", CFG.door_label, "Label", "DF", "Label", "df_door_label")
-    uiLock:addChildSlider(dm, "Tele Delay (ms)", 300, 3000, CFG.delay_tele_door or 1500, 100, false, "df_delay_tele_door")
+        local dlgDoor = uiLock:addDialog("Door ID Setup", "Atur Door ID, Label, dan Delay", {})
+        if dlgDoor and dlgDoor.menu then
+            local dm = dlgDoor.menu
+            if uiLock.addChildToggle then
+                uiLock:addChildToggle(dm, "Place Door ID", CFG.use_id_door, "df_use_id_door")
+            end
+            if uiLock.addChildItemPicker then
+                uiLock:addChildItemPicker(dm, "Door Item", idDoorName, tostring(CFG.id_door_itemid), "df_pick_id_door")
+            end
+            if uiLock.addChildInputString then
+                uiLock:addChildInputString(dm, "Door ID", CFG.door_id, "ID", "DIRTFARM", "Key", "df_door_id")
+                uiLock:addChildInputString(dm, "Door Label", CFG.door_label, "Label", "DF", "Label", "df_door_label")
+            end
+            if uiLock.addChildSlider then
+                uiLock:addChildSlider(dm, "Tele Delay (ms)", 300, 3000, CFG.delay_tele_door or 1500, 100, false, "df_delay_tele_door")
+            end
+        end
 
-    local dlgBlocker = uiLock:addDialog("Blocker Door", "Atur pemasangan Blocker Door", {})
-    local bm = dlgBlocker.menu
-    uiLock:addChildToggle(bm, "Blocker Door", CFG.use_blocker_door, "df_use_blocker", true)
-    uiLock:addChildItemPicker(bm, "Blocker Item", blkDoorName, tostring(CFG.blocker_door_itemid), "df_pick_blocker")
+        local dlgBlocker = uiLock:addDialog("Blocker Door", "Atur pemasangan Blocker Door", {})
+        if dlgBlocker and dlgBlocker.menu then
+            local bm = dlgBlocker.menu
+            if uiLock.addChildToggle then
+                uiLock:addChildToggle(bm, "Blocker Door", CFG.use_blocker_door, "df_use_blocker")
+            end
+            if uiLock.addChildItemPicker then
+                uiLock:addChildItemPicker(bm, "Blocker Item", blkDoorName, tostring(CFG.blocker_door_itemid), "df_pick_blocker")
+            end
+        end
+    end
 
     -- Tab 4: Settings
     local uiSetting = createNativeUI("4. Settings", "Build")
     uiSetting:addLabelApp("DF Settings", "Build")
-    local dlgFarm = uiSetting:addDialog("Break & Farm", "Atur mode break, clear pinggir, dan tanam dirt", {})
-    local fm = dlgFarm.menu
-    uiSetting:addChildToggle(fm, "Break 3 Rows", CFG.break_3_mode, "df_break_3_mode", true)
-    uiSetting:addChildToggle(fm, "Clear Sides", CFG.clear_sides, "df_clear_sides", true)
-    uiSetting:addChildSlider(fm, "Side Delay (ms)", 0, 500, CFG.delay_clear_sides, 20, false, "df_delay_sides")
-    uiSetting:addChildToggle(fm, "Break Cave BG", CFG.break_cave_bg, "df_break_cave", true)
-    uiSetting:addChildToggle(fm, "Break Lava", CFG.break_lava, "df_break_lava", true)
-    uiSetting:addChildToggle(fm, "Break Rock", CFG.break_rock, "df_break_rock", true)
-    uiSetting:addChildToggle(fm, "Build Upper", CFG.build_upper, "df_build_upper", true)
-    uiSetting:addChildToggle(fm, "Auto Plant Dirt", CFG.auto_farm_dirt, "df_auto_farm", true)
-    uiSetting:addChildSlider(fm, "Max Plant Dirt", 10, 98, CFG.max_plant_dirt, 2, false, "df_max_plant_dirt")
+    if uiSetting.addDialog then
+        local dlgFarm = uiSetting:addDialog("Break & Farm", "Atur mode break, clear pinggir, dan tanam dirt", {})
+        if dlgFarm and dlgFarm.menu then
+            local fm = dlgFarm.menu
+            if uiSetting.addChildToggle then
+                uiSetting:addChildToggle(fm, "Break 3 Rows", CFG.break_3_mode, "df_break_3_mode")
+                uiSetting:addChildToggle(fm, "Clear Sides", CFG.clear_sides, "df_clear_sides")
+            end
+            if uiSetting.addChildSlider then
+                uiSetting:addChildSlider(fm, "Side Delay (ms)", 0, 500, CFG.delay_clear_sides, 20, false, "df_delay_sides")
+            end
+            if uiSetting.addChildToggle then
+                uiSetting:addChildToggle(fm, "Break Cave BG", CFG.break_cave_bg, "df_break_cave")
+                uiSetting:addChildToggle(fm, "Break Lava", CFG.break_lava, "df_break_lava")
+                uiSetting:addChildToggle(fm, "Break Rock", CFG.break_rock, "df_break_rock")
+                uiSetting:addChildToggle(fm, "Build Upper", CFG.build_upper, "df_build_upper")
+                uiSetting:addChildToggle(fm, "Auto Plant Dirt", CFG.auto_farm_dirt, "df_auto_farm")
+            end
+            if uiSetting.addChildSlider then
+                uiSetting:addChildSlider(fm, "Max Plant Dirt", 10, 98, CFG.max_plant_dirt, 2, false, "df_max_plant_dirt")
+            end
+        end
 
-    local dlgPlat = uiSetting:addDialog("Platform Setup", "Pasang platform di sisi kiri/kanan DF", {})
-    local pm = dlgPlat.menu
-    uiSetting:addChildToggle(pm, "Use Platform", CFG.use_platform, "df_use_platform", true)
-    uiSetting:addChildTooltip(pm, "Warning", "Memasang platform di pinggir kiri (x=1) dan/atau kanan (x=98) DF.", "Error", false)
-    uiSetting:addChildItemPicker(pm, "Platform Item", ITEM_NAME_CACHE[CFG.platform_itemid] or resolveItemName(CFG.platform_itemid), tostring(CFG.platform_itemid), "df_pick_platform")
-    uiSetting:addChildToggle(pm, "Left (x=1)", CFG.plat_left, "df_plat_left", true)
-    uiSetting:addChildToggle(pm, "Right (x=98)", CFG.plat_right, "df_plat_right", true)
+        local dlgPlat = uiSetting:addDialog("Platform Setup", "Pasang platform di sisi kiri/kanan DF", {})
+        if dlgPlat and dlgPlat.menu then
+            local pm = dlgPlat.menu
+            if uiSetting.addChildToggle then
+                uiSetting:addChildToggle(pm, "Use Platform", CFG.use_platform, "df_use_platform")
+            end
+            if uiSetting.addChildTooltip then
+                uiSetting:addChildTooltip(pm, "Warning", "Memasang platform di pinggir kiri (x=1) dan/atau kanan (x=98) DF.", "Error", false)
+            end
+            if uiSetting.addChildItemPicker then
+                uiSetting:addChildItemPicker(pm, "Platform Item", ITEM_NAME_CACHE[CFG.platform_itemid] or resolveItemName(CFG.platform_itemid), tostring(CFG.platform_itemid), "df_pick_platform")
+            end
+            if uiSetting.addChildToggle then
+                uiSetting:addChildToggle(pm, "Left (x=1)", CFG.plat_left, "df_plat_left")
+                uiSetting:addChildToggle(pm, "Right (x=98)", CFG.plat_right, "df_plat_right")
+            end
+        end
 
-    local dlgTrash = uiSetting:addDialog("Auto Trash", "Buang block sampah otomatis saat melebihi batas", {})
-    local tm = dlgTrash.menu
-    uiSetting:addChildToggle(tm, "Auto Trash", CFG.auto_trash_junk, "df_auto_trash", true)
-    uiSetting:addChildTooltip(tm, "Warning", "Menghancurkan block sampah di list saat jumlah di backpack melebihi batas.", "Error", false)
-    uiSetting:addChildSlider(tm, "Trash Limit", 10, 200, CFG.trash_threshold, 10, false, "df_trash_thresh")
-    uiSetting:addChildItemPicker(tm, "Trash Item", ITEM_NAME_CACHE[CFG.trash_picker_itemid] or resolveItemName(CFG.trash_picker_itemid), tostring(CFG.trash_picker_itemid), "df_pick_trash_item")
-    uiSetting:addChildButton(tm, "+ Add Trash", "df_btn_add_trash")
-    uiSetting:addChildButton(tm, "- Remove Trash", "df_btn_rem_trash")
-    uiSetting:addChildButton(tm, "Reset Trash", "df_btn_reset_trash")
-    uiSetting:addChildButton(tm, "View Trash List", "df_btn_view_trash")
+        local dlgTrash = uiSetting:addDialog("Auto Trash", "Buang block sampah otomatis saat melebihi batas", {})
+        if dlgTrash and dlgTrash.menu then
+            local tm = dlgTrash.menu
+            if uiSetting.addChildToggle then
+                uiSetting:addChildToggle(tm, "Auto Trash", CFG.auto_trash_junk, "df_auto_trash")
+            end
+            if uiSetting.addChildTooltip then
+                uiSetting:addChildTooltip(tm, "Warning", "Menghancurkan block sampah di list saat jumlah di backpack melebihi batas.", "Error", false)
+            end
+            if uiSetting.addChildSlider then
+                uiSetting:addChildSlider(tm, "Trash Limit", 10, 200, CFG.trash_threshold, 10, false, "df_trash_thresh")
+            end
+            if uiSetting.addChildItemPicker then
+                uiSetting:addChildItemPicker(tm, "Trash Item", ITEM_NAME_CACHE[CFG.trash_picker_itemid] or resolveItemName(CFG.trash_picker_itemid), tostring(CFG.trash_picker_itemid), "df_pick_trash_item")
+            end
+            if uiSetting.addChildButton then
+                uiSetting:addChildButton(tm, "+ Add Trash", "df_btn_add_trash")
+                uiSetting:addChildButton(tm, "- Remove Trash", "df_btn_rem_trash")
+                uiSetting:addChildButton(tm, "Reset Trash", "df_btn_reset_trash")
+                uiSetting:addChildButton(tm, "View Trash List", "df_btn_view_trash")
+            end
+        end
 
-    local dlgSpeed = uiSetting:addDialog("Cheats & Delays", "Auto Collect, Reconnect, ModFly, dan Delay bot", {})
-    local sm = dlgSpeed.menu
-    uiSetting:addChildToggle(sm, "Auto Collect", CFG.auto_collect, "df_auto_collect", true)
-    uiSetting:addChildSlider(sm, "Collect Range", 1, 6, CFG.collect_range, 1, false, "df_collect_range")
-    uiSetting:addChildToggle(sm, "Auto Reconnect", CFG.auto_reconnect, "df_auto_reconnect", true)
-    uiSetting:addChildToggle(sm, "Anti Lava", CFG.use_anti_lava, "df_anti_lava", true)
-    uiSetting:addChildToggle(sm, "ModFly", CFG.use_modfly, "df_modfly", true)
-    uiSetting:addChildDivider(sm)
-    uiSetting:addChildSlider(sm, "Break Delay (ms)", 80, 400, CFG.delay_break, 10, false, "df_delay_break")
-    uiSetting:addChildSlider(sm, "Place Delay (ms)", 80, 400, CFG.delay_place, 10, false, "df_delay_place")
-    uiSetting:addChildSlider(sm, "Walk Delay (ms)", 110, 500, math.max(110, CFG.delay_walk), 10, false, "df_delay_walk")
-    uiSetting:addChildSlider(sm, "Warp Delay (ms)", 3000, 8000, CFG.delay_warp, 250, false, "df_delay_warp")
+        local dlgSpeed = uiSetting:addDialog("Cheats & Delays", "Auto Collect, Reconnect, ModFly, dan Delay bot", {})
+        if dlgSpeed and dlgSpeed.menu then
+            local sm = dlgSpeed.menu
+            if uiSetting.addChildToggle then
+                uiSetting:addChildToggle(sm, "Auto Collect", CFG.auto_collect, "df_auto_collect")
+            end
+            if uiSetting.addChildSlider then
+                uiSetting:addChildSlider(sm, "Collect Range", 1, 6, CFG.collect_range, 1, false, "df_collect_range")
+            end
+            if uiSetting.addChildToggle then
+                uiSetting:addChildToggle(sm, "Auto Reconnect", CFG.auto_reconnect, "df_auto_reconnect")
+                uiSetting:addChildToggle(sm, "Anti Lava", CFG.use_anti_lava, "df_anti_lava")
+                uiSetting:addChildToggle(sm, "ModFly", CFG.use_modfly, "df_modfly")
+            end
+            if uiSetting.addChildSlider then
+                uiSetting:addChildSlider(sm, "Break Delay (ms)", 80, 400, CFG.delay_break, 10, false, "df_delay_break")
+                uiSetting:addChildSlider(sm, "Place Delay (ms)", 80, 400, CFG.delay_place, 10, false, "df_delay_place")
+                uiSetting:addChildSlider(sm, "Walk Delay (ms)", 110, 500, math.max(110, CFG.delay_walk), 10, false, "df_delay_walk")
+                uiSetting:addChildSlider(sm, "Warp Delay (ms)", 3000, 8000, CFG.delay_warp, 250, false, "df_delay_warp")
+            end
+        end
+    end
 
     -- Tab 5: Logs & Bag
     local uiBackpack = createNativeUI("5. Logs & Bag", "Terminal")
     uiBackpack:addLabelApp("Logs & Backpack", "Terminal")
-    local dlgLogs = uiBackpack:addDialog("Logs & Status", "Lihat status bot dan catatan aktivitas", {})
-    local lg = dlgLogs.menu
-    uiBackpack:addChildButton(lg, "View Bot Status", "df_btn_view_status")
-    uiBackpack:addChildButton(lg, "View Live Logs", "df_btn_open_console")
-    uiBackpack:addChildButton(lg, "Clear Log", "df_btn_clear_console")
-    local dlgBag = uiBackpack:addDialog("Backpack", "Lihat daftar item di backpack", {})
-    uiBackpack:addChildButton(dlgBag.menu, "Refresh & View Bag", "df_btn_refresh_bag")
+    if uiBackpack.addDialog then
+        local dlgLogs = uiBackpack:addDialog("Logs & Status", "Lihat status bot dan catatan aktivitas", {})
+        if dlgLogs and dlgLogs.menu and uiBackpack.addChildButton then
+            local lg = dlgLogs.menu
+            uiBackpack:addChildButton(lg, "View Bot Status", "df_btn_view_status")
+            uiBackpack:addChildButton(lg, "View Live Logs", "df_btn_open_console")
+            uiBackpack:addChildButton(lg, "Clear Log", "df_btn_clear_console")
+        end
+        local dlgBag = uiBackpack:addDialog("Backpack", "Lihat daftar item di backpack", {})
+        if dlgBag and dlgBag.menu and uiBackpack.addChildButton then
+            uiBackpack:addChildButton(dlgBag.menu, "Refresh & View Bag", "df_btn_refresh_bag")
+        end
+    end
 
-    pcall(addCategory, "Boren Store", "Storefront")
-    pcall(addIntoModule, buildWorldTabJSON(), "Boren Store")
-    pcall(addIntoModule, uiLock:generateJSON(), "Boren Store")
-    pcall(addIntoModule, buildStorageTabJSON(), "Boren Store")
-    pcall(addIntoModule, uiSetting:generateJSON(), "Boren Store")
-    pcall(addIntoModule, uiBackpack:generateJSON(), "Boren Store")
+    local ok1, jsonWorld = pcall(buildWorldTabJSON)
+    local ok2, jsonLock = pcall(function() return uiLock:generateJSON() end)
+    local ok3, jsonStorage = pcall(buildStorageTabJSON)
+    local ok4, jsonSetting = pcall(function() return uiSetting:generateJSON() end)
+    local ok5, jsonBackpack = pcall(function() return uiBackpack:generateJSON() end)
+
+    local okCat, errCat = pcall(addCategory, "Boren Store", "Storefront")
+    if not okCat and LogToConsole then pcall(LogToConsole, "`4[Boren DF UI Err Cat] " .. tostring(errCat)) end
+    local function pushTab(okJ, jStr, tabLabel)
+        if okJ and jStr then
+            local okAdd, errAdd = pcall(addIntoModule, jStr, "Boren Store")
+            if not okAdd and LogToConsole then pcall(LogToConsole, "`4[Boren DF UI Err " .. tabLabel .. "] " .. tostring(errAdd)) end
+        elseif LogToConsole then
+            pcall(LogToConsole, "`4[Boren DF JSON Err " .. tabLabel .. "] " .. tostring(jStr))
+        end
+    end
+    pushTab(ok1, jsonWorld, "Worlds")
+    pushTab(ok2, jsonLock, "Lock")
+    pushTab(ok3, jsonStorage, "Storage")
+    pushTab(ok4, jsonSetting, "Settings")
+    pushTab(ok5, jsonBackpack, "LogsBag")
 end
 
 rebuildWorldTabUI = function()
@@ -7951,8 +8115,8 @@ local function handleUIValue(vtype, name, value)
         persistConfig()
     elseif name == "df_btn_view_status" then
         local msg = string.format("Status: %s\nDetail: %s\nWorld Aktif: %s\nSelesai: %d",
-            tostring(STATE.status or "Idle"), tostring(STATE.status_detail or "-"),
-            tostring(STATE.active_world ~= "" and STATE.active_world or "-"), tonumber(STATE.worlds_completed) or 0)
+            tostring(STATE.current_step or "Idle"), tostring(STATE.status_text or "-"),
+            tostring((STATE.current_world and STATE.current_world ~= "") and STATE.current_world or "-"), tonumber(STATE.worlds_completed) or 0)
         if sendDialog then
             pcall(sendDialog, { title = "Bot Status", alias = "df_status_live_pop", message = msg })
         end
@@ -7973,8 +8137,8 @@ local function handleUIValue(vtype, name, value)
     elseif name == "df_btn_refresh_bag" then
         refreshInventorySnapshot()
         local lines = {}
-        for _, it in ipairs(STATE.inv_snapshot or {}) do
-            table.insert(lines, string.format("- %s (ID: %d) x%d", tostring(it.name or resolveItemName(it.id)), tonumber(it.id) or 0, tonumber(it.count) or 0))
+        for _, it in ipairs(STATE.cached_inv or {}) do
+            table.insert(lines, string.format("- %s (ID: %d) x%d", tostring(it.name or resolveItemName(it.id)), tonumber(it.id) or 0, tonumber(it.amount) or 0))
         end
         local msg = (#lines > 0) and table.concat(lines, "\n") or "(Backpack kosong)"
         if sendDialog then
