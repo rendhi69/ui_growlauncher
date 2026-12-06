@@ -215,6 +215,8 @@ local function parsePackLineSmart(rawLine, isCustom)
     if ln == "" or ln:sub(1, 2) == "--" or ln:sub(1, 1) == "#" or ln == "]]" or ln:find("^packs%s*=") then
         return nil
     end
+    ln = trimStr(ln:gsub("%]%]%s*$", ""))
+    if ln == "" then return nil end
 
     local parts = {}
     local startIdx = 1
@@ -304,8 +306,8 @@ end
 local function loadPacksIntoCatalog(rawText, isCustom)
     local count = 0
     for line in tostring(rawText or ""):gmatch("[^\r\n]+") do
-        local entry = parsePackLineSmart(line, isCustom)
-        if entry then
+        local okP, entry = pcall(parsePackLineSmart, line, isCustom)
+        if okP and entry then
             upsertPackEntry(entry, isCustom == true)
             count = count + 1
         end
@@ -359,18 +361,41 @@ local function loadCustomPacksFromLocal()
 end
 
 local function fetchDebugPacksFromGitHub()
-    local fetcher = fetch or (http and http.get) or (client and client.fetch) or (growtopia and growtopia.fetch)
-    if not fetcher then return nil, "Fetcher tidak tersedia" end
-    local stamp = tostring(os and os.time and os.time() or 1)
-    for _, baseUrl in ipairs(GITHUB_DEBUGPACK_URLS) do
-        local url = baseUrl .. "?v=" .. stamp
-        local okF, res = pcall(fetcher, url)
-        if okF and res then
-            local body = nil
-            if type(res) == "string" then body = res
-            elseif type(res) == "table" and res.body then body = res.body end
-            if body and #body > 80 and (not body:match("^404")) and (not body:match("^<!DOCTYPE")) and body:find(":", 1, true) then
-                return body, baseUrl
+    local fetchers = {}
+    if type(fetch) == "function" then table.insert(fetchers, fetch) end
+    if http and type(http.get) == "function" then table.insert(fetchers, http.get) end
+    if client and type(client.fetch) == "function" then table.insert(fetchers, client.fetch) end
+    if growtopia and type(growtopia.fetch) == "function" then table.insert(fetchers, growtopia.fetch) end
+    if type(httpRequest) == "function" then table.insert(fetchers, httpRequest) end
+    if #fetchers == 0 then return nil, "Fetcher tidak tersedia" end
+
+    local stamp = "1"
+    if os and type(os.time) == "function" then
+        local okT, ts = pcall(os.time)
+        if okT and ts then stamp = tostring(ts) end
+    end
+
+    for idx, baseUrl in ipairs(GITHUB_DEBUGPACK_URLS) do
+        local candidates = (idx == 1) and { baseUrl .. "?v=" .. stamp, baseUrl } or { baseUrl }
+        for _, url in ipairs(candidates) do
+            for _, fFn in ipairs(fetchers) do
+                local okF, res = pcall(fFn, url)
+                if okF and res then
+                    local body = nil
+                    if type(res) == "string" then
+                        body = res
+                    elseif type(res) == "table" then
+                        body = res.body or res.data or res.content or res[1]
+                    end
+                    if type(body) == "string" and #body > 80
+                        and (not body:match("^404"))
+                        and (not body:match("^Not Found"))
+                        and (not body:match("^%s*<"))
+                        and body:find(":", 1, true)
+                    then
+                        return body, url
+                    end
+                end
             end
         end
     end
@@ -382,33 +407,53 @@ local function reloadAllPackSources(allowNetwork)
     PACK_BY_CODE = {}
 
     local sourceTag = "Database"
-    local ghRaw, ghSrc = nil, nil
+    local ghRaw = nil
     if allowNetwork then
-        ghRaw, ghSrc = fetchDebugPacksFromGitHub()
-    end
-
-    if ghRaw then
-        loadPacksIntoCatalog(ghRaw, false)
-        writeLocalFileAny(DEBUGPACK_CACHE_PATHS, ghRaw)
-        sourceTag = "Online"
-    else
-        local cacheRaw = readLocalFileAny(DEBUGPACK_CACHE_PATHS)
-        if cacheRaw then
-            loadPacksIntoCatalog(cacheRaw, false)
-            sourceTag = "Cache Lokal"
-        else
-            loadPacksIntoCatalog(FALLBACK_MINIMAL_PACKS, false)
-            sourceTag = "Offline"
+        local okNet, rawRes = pcall(fetchDebugPacksFromGitHub)
+        if okNet and type(rawRes) == "string" then
+            ghRaw = rawRes
         end
     end
 
+    if ghRaw then
+        pcall(loadPacksIntoCatalog, ghRaw, false)
+        pcall(writeLocalFileAny, DEBUGPACK_CACHE_PATHS, ghRaw)
+        sourceTag = "Online"
+    end
+
+    if #PACK_CATALOG == 0 then
+        local cacheRaw = readLocalFileAny(DEBUGPACK_CACHE_PATHS)
+        if type(cacheRaw) == "string" and #cacheRaw > 0 then
+            pcall(loadPacksIntoCatalog, cacheRaw, false)
+            sourceTag = "Cache Lokal"
+        end
+    end
+
+    if #PACK_CATALOG == 0 then
+        pcall(loadPacksIntoCatalog, FALLBACK_MINIMAL_PACKS, false)
+        sourceTag = "Offline"
+    end
+
     -- Muat custom pack milik user agar selalu berada di daftar teratas & prioritas
-    local cCount = loadCustomPacksFromLocal()
-    return #PACK_CATALOG, cCount, sourceTag
+    local okC, cCount = pcall(loadCustomPacksFromLocal)
+    return #PACK_CATALOG, (okC and tonumber(cCount) or #CUSTOM_PACKS), sourceTag
 end
 
 -- Muat database pack (GitHub + Custom Pack Lokal)
-local initialTotalPacks, initialCustomCount, initialPackSrc = reloadAllPackSources(true)
+local initialTotalPacks, initialCustomCount, initialPackSrc = 0, 0, "Offline"
+do
+    local okReload, tCnt, cCnt, sTag = pcall(reloadAllPackSources, true)
+    if okReload then
+        initialTotalPacks = tonumber(tCnt) or #PACK_CATALOG
+        initialCustomCount = tonumber(cCnt) or #CUSTOM_PACKS
+        initialPackSrc = tostring(sTag or "Offline")
+    else
+        pcall(loadPacksIntoCatalog, FALLBACK_MINIMAL_PACKS, false)
+        initialTotalPacks = #PACK_CATALOG
+        initialCustomCount = #CUSTOM_PACKS
+        initialPackSrc = "Offline"
+    end
+end
 
 local CFG = {
     pack_name           = tostring(loadPref("pack_name", "world_lock") or "world_lock"),
@@ -1322,18 +1367,24 @@ local function ensureHooks()
     _G.onSendPacketRaw = onSendPacketRawHook
     _G.OnSendPacketRaw = onSendPacketRawHook
 
-    for _, hFn in ipairs({ addHook, AddHook }) do
-        if type(hFn) == "function" then
-            pcall(hFn, onVariantHook, "onvariant")
-            pcall(hFn, onVariantHook, "onVariant")
-            pcall(hFn, onSendPacketHook, "onsendpacket")
-            pcall(hFn, onSendPacketHook, "onSendPacket")
-            pcall(hFn, onSendPacketRawHook, "onsendpacketraw")
-            pcall(hFn, onSendPacketRawHook, "onSendPacketRaw")
-        end
+    if type(addHook) == "function" then
+        pcall(addHook, onVariantHook, "onvariant")
+        pcall(addHook, onVariantHook, "onVariant")
+        pcall(addHook, onSendPacketHook, "onsendpacket")
+        pcall(addHook, onSendPacketHook, "onSendPacket")
+        pcall(addHook, onSendPacketRawHook, "onsendpacketraw")
+        pcall(addHook, onSendPacketRawHook, "onSendPacketRaw")
     end
-    if applyHook then pcall(applyHook) end
-    if ApplyHook then pcall(ApplyHook) end
+    if type(AddHook) == "function" then
+        pcall(AddHook, onVariantHook, "onvariant")
+        pcall(AddHook, onVariantHook, "onVariant")
+        pcall(AddHook, onSendPacketHook, "onsendpacket")
+        pcall(AddHook, onSendPacketHook, "onSendPacket")
+        pcall(AddHook, onSendPacketRawHook, "onsendpacketraw")
+        pcall(AddHook, onSendPacketRawHook, "onSendPacketRaw")
+    end
+    if type(applyHook) == "function" then pcall(applyHook) end
+    if type(ApplyHook) == "function" then pcall(ApplyHook) end
 end
 
 -- ============================================================================
@@ -2557,7 +2608,7 @@ local function initBuyPackNativeUI()
 
     if setOnValue then
         for _, aliasName in ipairs(ALL_BP_ALIASES) do
-            registerSingleAlias(aliasName)
+            pcall(registerSingleAlias, aliasName)
         end
     end
 
@@ -2566,4 +2617,7 @@ local function initBuyPackNativeUI()
     end
 end
 
-initBuyPackNativeUI()
+local okInitBP, errInitBP = pcall(initBuyPackNativeUI)
+if not okInitBP and LogToConsole then
+    pcall(LogToConsole, "[Auto Buy By Boren] Init Err: " .. tostring(errInitBP))
+end
