@@ -2040,7 +2040,7 @@ local function initBuyPackNativeUI()
         "bp_auto_drop", "bp_use_gl_drop", "bp_anti_retake", "bp_btn_set_drop_pos", "bp_btn_reset_drop_pos",
         "bp_max_stacks", "bp_delay_buy", "bp_delay_drop", "bp_delay_warp",
         "bp_custom_quick", "bp_custom_title", "bp_custom_code", "bp_custom_ids", "bp_custom_price",
-        "bp_btn_add_custom_pack", "bp_btn_clear_custom_packs", "bp_btn_pick_custom_popup",
+        "bp_btn_add_custom_pack", "bp_btn_clear_custom_packs", "bp_btn_pick_custom_popup", "bp_btn_refresh_ui",
         "bp_cp_slot_1", "bp_cp_slot_2", "bp_cp_slot_3", "bp_cp_slot_4", "bp_cp_slot_5",
         "bp_cp_del_mode", "bp_btn_cp_apply", "bp_btn_cp_prev", "bp_btn_cp_next"
     }
@@ -2261,6 +2261,7 @@ local function initBuyPackNativeUI()
     local function buildCustomTabJSON()
         local uiCustom = UserInterface.new("3. Custom Pack", "AddCircle")
         uiCustom:addLabelApp("Custom Pack (Local)", "AddCircle")
+        uiCustom:addButton("Refresh Custom & Pack Lists", "bp_btn_refresh_ui")
 
         if uiCustom.addDialog then
             local dlgAdd = uiCustom:addDialog("Add Custom Pack", "Tambah pack baru & simpan permanen ke lokal", {})
@@ -2403,9 +2404,11 @@ local function initBuyPackNativeUI()
                 end
                 if newEntry and qPrice > 0 and newEntry.price == 0 then newEntry.price = math.floor(qPrice) end
             else
+                local safeTitle = sanitizeDialogText(trimStr(qTitle)):gsub(":", " ")
+                local safeCode  = sanitizeDialogText(trimStr(qCode)):gsub(":", "_")
                 local combined = string.format("%s:%s:%d:%s",
-                    (trimStr(qTitle) ~= "" and trimStr(qTitle) or trimStr(qCode)),
-                    trimStr(qCode),
+                    (safeTitle ~= "" and safeTitle or safeCode),
+                    safeCode,
                     math.max(0, math.floor(tonumber(qPrice) or 0)),
                     trimStr(qIds)
                 )
@@ -2414,8 +2417,8 @@ local function initBuyPackNativeUI()
         end
 
         if not newEntry then
-            _BP.showWarningPopup("Warning", "Isi 'Debug Code' atau 'Quick Add (debug:id)' terlebih dahulu!", "bp_warn_custom_pop")
             setStatus("Error Custom Pack", "Kode Debug Pack kosong / format tidak valid.")
+            notifyUser("Isi 'Debug Code' atau 'Quick Add (debug:id)' terlebih dahulu!")
             return
         end
 
@@ -2431,7 +2434,7 @@ local function initBuyPackNativeUI()
             table.insert(CUSTOM_PACKS, 1, newEntry)
         end
 
-        upsertPackEntry(newEntry, true)
+        upsertPackEntry(newEntry, false)
         saveCustomPacksToLocal()
 
         CFG.custom_quick_buf = ""
@@ -2450,9 +2453,8 @@ local function initBuyPackNativeUI()
         selectedCustomIdx = nil
         customPage = 1
         applySelectedPack(newEntry)
-        rebuildBuyAndCustomTabs()
 
-        local msg = string.format("Custom Pack '%s' [%s] tersimpan di boren_custom_packs.txt!", newEntry.title, newEntry.code)
+        local msg = string.format("Custom Pack '%s' [%s] tersimpan & aktif!", newEntry.title, newEntry.code)
         logMsg(msg)
         notifyUser(msg)
     end
@@ -2526,13 +2528,12 @@ local function initBuyPackNativeUI()
                 local rem = table.remove(CUSTOM_PACKS, selectedCustomIdx)
                 selectedCustomIdx = nil
                 STATE.cp_del_mode = false
+                if editToggle then pcall(editToggle, "bp_cp_del_mode", false) end
                 saveCustomPacksToLocal()
                 reloadAllPackSources(false)
-                rebuildBuyAndCustomTabs()
                 notifyUser("Custom Pack dihapus: " .. tostring(rem and rem.title or ""))
             else
                 applySelectedPack(CUSTOM_PACKS[selectedCustomIdx])
-                rebuildBuyAndCustomTabs()
             end
         elseif name == "bp_shop_search" then
             applySearchQuery(value, false)
@@ -2593,8 +2594,11 @@ local function initBuyPackNativeUI()
             selectedCustomIdx = nil
             saveCustomPacksToLocal()
             reloadAllPackSources(false)
-            rebuildBuyAndCustomTabs()
             notifyUser("Semua Custom Pack lokal berhasil dihapus.")
+        elseif name == "bp_btn_refresh_ui" then
+            rebuildBuyAndCustomTabs()
+            if applyHook then pcall(applyHook) end
+            notifyUser(string.format("Daftar diperbarui (%d custom pack lokal)!", #CUSTOM_PACKS))
         elseif name == "bp_pack_name" then
             local newInput = trimStr(value)
             local changed = (newInput:lower() ~= trimStr(CFG.pack_name):lower())
