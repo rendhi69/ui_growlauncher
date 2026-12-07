@@ -515,6 +515,7 @@ local STATE = {
     buying_now           = false,
     suppress_store_until = 0,
     logged_store_block   = false,
+    ignore_ui_sync       = false,
     pack_source_label    = initialPackSrc,
 }
 
@@ -613,34 +614,9 @@ local function setStatus(step, detail)
 end
 
 updateStatusList = function()
-    if not editValue then return end
-    local gemStr = "-"
-    if getGems then
-        local okG, g = pcall(getGems)
-        if okG and g then gemStr = tostring(g) end
-    end
-    local runLabel = STATE.running and ("BERJALAN: " .. STATE.step) or ("BERHENTI (" .. STATE.step .. ")")
-    local targetTxt = (CFG.target_packs > 0) and (tostring(STATE.packs_bought) .. "/" .. tostring(CFG.target_packs)) or (tostring(STATE.packs_bought) .. " (Habis)")
-    local rows = {
-        { runLabel, STATE.detail },
-        { "How Many: " .. targetTxt .. " | Price: " .. tostring(CFG.pack_price), "Gems: " .. gemStr .. " | Drop: " .. tostring(STATE.items_dropped) },
-    }
-    pcall(editValue, "bp_status_list", encodeJsonValue(rows))
 end
 
 updateCustomPackList = function()
-    if not editValue then return end
-    local rows = {}
-    if #CUSTOM_PACKS == 0 then
-        table.insert(rows, { "(Belum ada Custom Pack lokal)", "Gunakan form di atas untuk tambah pack baru" })
-    else
-        for i, cp in ipairs(CUSTOM_PACKS) do
-            local pTxt = (cp.price > 0) and (tostring(cp.price) .. "g") or "0g"
-            local idTxt = (cp.ids ~= "") and cp.ids or "Auto-Learn"
-            table.insert(rows, { string.format("%d. %s", i, sanitizeDialogText(cp.title)), string.format("Buy: %s | ID: %s | %s", cp.code, idTxt, pTxt) })
-        end
-    end
-    pcall(editValue, "bp_custom_list", encodeJsonValue(rows))
 end
 
 -- ============================================================================
@@ -1049,6 +1025,8 @@ end
 local function applySelectedPack(entry)
     if not entry then return end
     CFG.pack_name = entry.code
+    local prevIgnore = STATE.ignore_ui_sync
+    STATE.ignore_ui_sync = true
     if entry.is_custom or (tonumber(entry.price) or 0) > 0 then
         CFG.pack_price = math.max(0, math.floor(tonumber(entry.price) or 0))
         STATE.user_edited_price = false
@@ -1063,6 +1041,7 @@ local function applySelectedPack(entry)
         pcall(editValue, "bp_pack_name", CFG.pack_name)
         pcall(editValue, "bp_item_ids", CFG.pack_item_ids_text)
     end
+    STATE.ignore_ui_sync = prevIgnore
     savePrefs(CFG)
 
     local idInfo = (CFG.pack_item_ids_text ~= "") and "ID Otomatis Siap" or "Auto-Deteksi Saat Beli"
@@ -2047,6 +2026,9 @@ local function initBuyPackNativeUI()
     for s = 1, 15 do
         table.insert(ALL_BP_ALIASES, "bp_sr_" .. tostring(s))
     end
+    for d = 1, math.max(160, #PACK_CATALOG + 40) do
+        table.insert(ALL_BP_ALIASES, "bp_dp_" .. tostring(d))
+    end
 
     local function registerSingleAlias(aliasName)
         if not setOnValue or not aliasName or aliasName == "" then return end
@@ -2065,26 +2047,37 @@ local function initBuyPackNativeUI()
 
     local function selectPackFromUI(entry, clickedAlias)
         if not entry then return end
-        if activePackAlias and activePackAlias ~= clickedAlias and editToggle then
-            pcall(editToggle, activePackAlias, false)
-        end
-        if activeSearchAlias and activeSearchAlias ~= clickedAlias and editToggle then
-            pcall(editToggle, activeSearchAlias, false)
-        end
+        local prevPack = activePackAlias
+        local prevSearch = activeSearchAlias
+        local prevIgnore = STATE.ignore_ui_sync
+        STATE.ignore_ui_sync = true
+
         if clickedAlias:sub(1, 6) == "bp_dp_" then
             activePackAlias = clickedAlias
+            activeSearchAlias = nil
+            if prevPack and prevPack ~= clickedAlias and editToggle then
+                pcall(editToggle, prevPack, false)
+            end
+            if prevSearch and editToggle then
+                pcall(editToggle, prevSearch, false)
+            end
         else
             activeSearchAlias = clickedAlias
             local realIdx = PACK_BY_CODE[tostring(entry.code or ""):lower()]
-            if realIdx then
-                local paired = "bp_dp_" .. tostring(realIdx)
-                if activePackAlias and activePackAlias ~= paired and editToggle then
-                    pcall(editToggle, activePackAlias, false)
-                end
-                activePackAlias = paired
-                if editToggle then pcall(editToggle, paired, true) end
+            local paired = realIdx and ("bp_dp_" .. tostring(realIdx)) or nil
+            activePackAlias = paired
+            if prevSearch and prevSearch ~= clickedAlias and editToggle then
+                pcall(editToggle, prevSearch, false)
+            end
+            if prevPack and prevPack ~= paired and editToggle then
+                pcall(editToggle, prevPack, false)
+            end
+            if paired and editToggle then
+                pcall(editToggle, paired, true)
             end
         end
+
+        STATE.ignore_ui_sync = prevIgnore
         applySelectedPack(entry)
     end
 
@@ -2460,7 +2453,7 @@ local function initBuyPackNativeUI()
     end
 
     local function handleBuyPackUIValue(vtype, name, value)
-        if not uiReady then return end
+        if not uiReady or STATE.ignore_ui_sync then return end
         if type(vtype) == "string" and (name == nil or type(name) ~= "string" or vtype:sub(1, 3) == "bp_") then
             value = name
             name = vtype
@@ -2487,18 +2480,14 @@ local function initBuyPackNativeUI()
         elseif name:sub(1, 6) == "bp_dp_" then
             local idx = tonumber(name:sub(7))
             local wantOn = (value == true or value == 1 or value == "true" or value == "1")
-            if idx and PACK_CATALOG[idx] then
-                if wantOn or activePackAlias == name or value == nil then
-                    selectPackFromUI(PACK_CATALOG[idx], name)
-                end
+            if idx and PACK_CATALOG[idx] and (wantOn or value == nil) then
+                selectPackFromUI(PACK_CATALOG[idx], name)
             end
         elseif name:sub(1, 6) == "bp_sr_" then
             local slotS = tonumber(name:sub(7))
             local wantOn = (value == true or value == 1 or value == "true" or value == "1")
-            if slotS and visibleSearchMap[slotS] then
-                if wantOn or activeSearchAlias == name or value == nil then
-                    selectPackFromUI(visibleSearchMap[slotS], name)
-                end
+            if slotS and visibleSearchMap[slotS] and (wantOn or value == nil) then
+                selectPackFromUI(visibleSearchMap[slotS], name)
             end
         elseif name:sub(1, 11) == "bp_cp_slot_" then
             local slotN = tonumber(name:sub(12))
@@ -2507,7 +2496,15 @@ local function initBuyPackNativeUI()
             if realIdx and CUSTOM_PACKS[realIdx] then
                 if wantOn then
                     selectedCustomIdx = realIdx
-                    notifyUser("Dipilih: " .. tostring(CUSTOM_PACKS[realIdx].title))
+                    local prevIgnore = STATE.ignore_ui_sync
+                    STATE.ignore_ui_sync = true
+                    if editToggle then
+                        for k = 1, 5 do
+                            if k ~= slotN then pcall(editToggle, "bp_cp_slot_" .. tostring(k), false) end
+                        end
+                    end
+                    STATE.ignore_ui_sync = prevIgnore
+                    notifyUser("Dipilih: " .. tostring(CUSTOM_PACKS[realIdx].title) .. " (tekan Apply Use / Delete)")
                 elseif selectedCustomIdx == realIdx then
                     selectedCustomIdx = nil
                 end
@@ -2597,7 +2594,6 @@ local function initBuyPackNativeUI()
             notifyUser("Semua Custom Pack lokal berhasil dihapus.")
         elseif name == "bp_btn_refresh_ui" then
             rebuildBuyAndCustomTabs()
-            if applyHook then pcall(applyHook) end
             notifyUser(string.format("Daftar diperbarui (%d custom pack lokal)!", #CUSTOM_PACKS))
         elseif name == "bp_pack_name" then
             local newInput = trimStr(value)
