@@ -2101,25 +2101,25 @@ local function initBuyPackNativeUI()
                 end
             end
 
-            -- 2. Kotak-kotak Kategori Pack (klik kotak -> muncul pop-up list per kategori, 5 awal + scroll ke bawah)
-            local bucketDefs = {
-                [0] = { title = "Custom Local Packs", sub = "Pack lokal tersimpan" },
-                [1] = { title = "Locks & Basics", sub = "WL, Small Lock, Vend, Jammer" },
-                [2] = { title = "Seeds & Farm", sub = "SSP, Rare Seed, Spray, Blast" },
-                [3] = { title = "Professions", sub = "Surgery, Fishing, Crime, Geiger" },
-                [4] = { title = "Theme Packs", sub = "Astro, Shades, Vehicles, Items" },
-            }
-            local buckets = { [0] = {}, [1] = {}, [2] = {}, [3] = {}, [4] = {} }
-            for idx, entry in ipairs(PACK_CATALOG) do
-                table.insert(buckets[classifyPackBucket(entry)], { idx = idx, entry = entry })
-            end
-            for b = 0, 4 do
-                local listB = buckets[b]
-                if #listB > 0 then
-                    local limitB = math.min(#listB, math.max(5, catShowLimit[b] or 5))
-                    local dlg = uiBuy:addDialog(bucketDefs[b].title, string.format("%s (%d/%d tampil)", bucketDefs[b].sub, limitB, #listB), {})
-                    if dlg and dlg.menu then
-                        local cm = dlg.menu
+            -- 2. Kotak List Pack -> berisi kotak-kotak kategori (klik kategori -> pop-up 5 awal + scroll ke bawah)
+            local dlgListPack = uiBuy:addDialog("List Pack", string.format("Pilih kategori pack (%d pack tersedia)", #PACK_CATALOG), {})
+            if dlgListPack and dlgListPack.menu then
+                local bucketDefs = {
+                    [0] = { title = "Custom Local Packs", sub = "Pack lokal tersimpan" },
+                    [1] = { title = "Locks & Basics", sub = "WL, Small Lock, Vend, Jammer" },
+                    [2] = { title = "Seeds & Farm", sub = "SSP, Rare Seed, Spray, Blast" },
+                    [3] = { title = "Professions", sub = "Surgery, Fishing, Crime, Geiger" },
+                    [4] = { title = "Theme Packs", sub = "Astro, Shades, Vehicles, Items" },
+                }
+                local buckets = { [0] = {}, [1] = {}, [2] = {}, [3] = {}, [4] = {} }
+                for idx, entry in ipairs(PACK_CATALOG) do
+                    table.insert(buckets[classifyPackBucket(entry)], { idx = idx, entry = entry })
+                end
+                for b = 0, 4 do
+                    local listB = buckets[b]
+                    if #listB > 0 then
+                        local limitB = math.min(#listB, math.max(5, catShowLimit[b] or 5))
+                        local cm = {}
                         if uiBuy.addChildToggle then
                             for pos = 1, limitB do
                                 local itemRef = listB[pos]
@@ -2144,6 +2144,12 @@ local function initBuyPackNativeUI()
                                 uiBuy:addChildButton(cm, "Tampilkan 5 Awal", "bp_btn_cat_top5_" .. tostring(b))
                             end
                         end
+                        table.insert(dlgListPack.menu, {
+                            type = "dialog",
+                            text = bucketDefs[b].title,
+                            support_text = string.format("%s (%d/%d tampil)", bucketDefs[b].sub, limitB, #listB),
+                            menu = cm,
+                        })
                     end
                 end
             end
