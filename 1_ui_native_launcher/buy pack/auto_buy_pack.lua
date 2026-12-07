@@ -948,7 +948,44 @@ local function scorePackMatch(entry, q, words, isNumericQ)
     return nil
 end
 
-local function buildFilteredPackList(queryStr)
+local function classifyPackBucket(entry)
+    if not entry then return 4 end
+    if entry.is_custom then return 0 end
+    local hay = (tostring(entry.title or "") .. " " .. tostring(entry.code or "")):lower()
+    if hay:find("lock") or hay:find("door") or hay:find("vend") or hay:find("jammer")
+        or hay:find("upgrade_backpack") or hay:find("clothes") or hay:find("checkout")
+        or hay:find("change_addr") or hay:find("antigravity") or hay:find("building_blocks")
+        or hay:find("advertiser") then
+        return 1
+    elseif hay:find("seed") or hay:find("spray") or hay:find("splice") or hay:find("farm")
+        or hay:find("weather") or hay:find("blast") then
+        return 2
+    elseif hay:find("surg") or hay:find("fish") or hay:find("crime") or hay:find("silkwor")
+        or hay:find("geiger") or hay:find("zombie") or hay:find("boo_pack") or hay:find("ecto")
+        or hay:find("ghost") or hay:find("chem") or hay:find("science") then
+        return 3
+    end
+    return 4
+end
+
+local PACK_CATEGORIES = {
+    { id = "all",    title = "All Packs" },
+    { id = "custom", title = "Custom Local" },
+    { id = "1",      title = "Locks & Basics" },
+    { id = "2",      title = "Seeds & Farm" },
+    { id = "3",      title = "Professions" },
+    { id = "4",      title = "Theme Packs" },
+}
+
+local function matchPackCategory(entry, catId)
+    if not catId or catId == "" or catId == "all" then return true end
+    if catId == "custom" then return entry.is_custom == true end
+    local bNum = tonumber(catId)
+    if bNum then return classifyPackBucket(entry) == bNum end
+    return true
+end
+
+local function buildFilteredPackList(queryStr, catId)
     local q = trimStr(queryStr):lower()
     local words = {}
     if q ~= "" then
@@ -960,9 +997,11 @@ local function buildFilteredPackList(queryStr)
 
     local scored = {}
     for origIdx, item in ipairs(PACK_CATALOG) do
-        local sc = scorePackMatch(item, q, words, isNumericQ)
-        if sc then
-            table.insert(scored, { item = item, score = sc, origIdx = origIdx })
+        if matchPackCategory(item, catId) then
+            local sc = scorePackMatch(item, q, words, isNumericQ)
+            if sc then
+                table.insert(scored, { item = item, score = sc, origIdx = origIdx })
+            end
         end
     end
 
@@ -1056,12 +1095,12 @@ local function findBestPackMatch(rawInput)
 end
 
 -- Legacy GT dialog helper replaced with Clean Native UI sendDialog popups
-local function openPackPickerDialog(queryStr, pageOverride)
+local function openPackPickerDialog(queryStr, catId)
     if queryStr ~= nil then
         CFG.shop_search = trimStr(queryStr)
         savePrefs(CFG)
     end
-    local items = buildFilteredPackList(CFG.shop_search)
+    local items = buildFilteredPackList(CFG.shop_search, catId)
     local lines = {}
     local limit = math.min(25, #items)
     for i = 1, limit do
@@ -1987,15 +2026,17 @@ end
 -- ============================================================================
 local function initBuyPackNativeUI()
     local selectedCustomIdx = nil
-    local packPage = 1
+    local selectedCategory = "all"
+    local packShowLimit = 5
     local customPage = 1
-    local filterCustomOnly = false
     local visiblePackMap = {}
     local visibleCustomMap = {}
+    local registeredAliases = {}
 
     local ALL_BP_ALIASES = {
-        "bp_run_power", "bp_shop_search", "bp_filter_custom", "bp_btn_filter_list", "bp_btn_open_search_popup",
-        "bp_btn_page_prev", "bp_btn_page_next", "bp_btn_view_status",
+        "bp_run_power", "bp_shop_search", "bp_btn_filter_list", "bp_btn_open_search_popup",
+        "bp_cat_all", "bp_cat_custom", "bp_cat_1", "bp_cat_2", "bp_cat_3", "bp_cat_4",
+        "bp_btn_load_more", "bp_btn_show_all", "bp_btn_reset_5", "bp_btn_view_status",
         "bp_dp_slot_1", "bp_dp_slot_2", "bp_dp_slot_3", "bp_dp_slot_4", "bp_dp_slot_5",
         "bp_pack_name", "bp_pack_price", "bp_target_packs",
         "bp_auto_learn", "bp_item_ids",
@@ -2010,6 +2051,8 @@ local function initBuyPackNativeUI()
 
     local function registerSingleAlias(aliasName)
         if not setOnValue or not aliasName or aliasName == "" then return end
+        if registeredAliases[aliasName] then return end
+        registeredAliases[aliasName] = true
         pcall(setOnValue, aliasName, function(a1, a2, a3)
             if a2 == aliasName then
                 OnValue(a1, a2, a3)
@@ -2021,22 +2064,30 @@ local function initBuyPackNativeUI()
         end)
     end
 
-    local function getActiveCatalogSlice()
-        local baseList = buildFilteredPackList(CFG.shop_search)
-        if filterCustomOnly then
-            local onlyC = {}
-            for _, it in ipairs(baseList) do
-                if it.is_custom then table.insert(onlyC, it) end
+    local function getCategoryCounts()
+        local counts = { all = #PACK_CATALOG, custom = 0, ["1"] = 0, ["2"] = 0, ["3"] = 0, ["4"] = 0 }
+        for _, item in ipairs(PACK_CATALOG) do
+            if item.is_custom then counts.custom = counts.custom + 1 end
+            local b = classifyPackBucket(item)
+            if b >= 1 and b <= 4 then
+                local bk = tostring(b)
+                counts[bk] = (counts[bk] or 0) + 1
             end
-            baseList = onlyC
         end
-        local perPage = 5
-        local totalPages = math.max(1, math.ceil(#baseList / perPage))
-        if packPage < 1 then packPage = 1 end
-        if packPage > totalPages then packPage = totalPages end
-        local startIdx = (packPage - 1) * perPage + 1
-        local endIdx = math.min(#baseList, startIdx + perPage - 1)
-        return baseList, startIdx, endIdx, totalPages
+        return counts
+    end
+
+    local function getActiveCategoryTitle(catId)
+        for _, c in ipairs(PACK_CATEGORIES) do
+            if c.id == catId then return c.title end
+        end
+        return "All Packs"
+    end
+
+    local function getActiveCatalogSlice()
+        local baseList = buildFilteredPackList(CFG.shop_search, selectedCategory)
+        local endIdx = math.min(#baseList, math.max(5, packShowLimit))
+        return baseList, 1, endIdx, #baseList
     end
 
     local function buildBuyTabJSON()
@@ -2045,9 +2096,11 @@ local function initBuyPackNativeUI()
         uiBuy:addToggleButton("Start / Stop", STATE.running, "bp_run_power")
 
         if uiBuy.addDialog then
-            local baseList, startIdx, endIdx, totalPages = getActiveCatalogSlice()
+            local baseList, startIdx, endIdx, totalMatched = getActiveCatalogSlice()
+            local catCounts = getCategoryCounts()
             visiblePackMap = {}
-            local pageSummary = string.format("Hal %d/%d (%d pack) | Pilih 5 pack per halaman", packPage, totalPages, #baseList)
+            local pageSummary = string.format("%s | Tampil %d/%d pack (Scroll / Muat ke bawah)",
+                getActiveCategoryTitle(selectedCategory), endIdx, totalMatched)
             local dlgSelect = uiBuy:addDialog("Select Pack", pageSummary, {})
             if dlgSelect and dlgSelect.menu then
                 local sm = dlgSelect.menu
@@ -2055,29 +2108,42 @@ local function initBuyPackNativeUI()
                     uiBuy:addChildInputString(sm, "Search Pack", CFG.shop_search or "", "Search", "world_lock / seed", "Search", "bp_shop_search")
                 end
                 if uiBuy.addChildToggle then
-                    uiBuy:addChildToggle(sm, "Custom Only", filterCustomOnly == true, "bp_filter_custom")
+                    for _, catDef in ipairs(PACK_CATEGORIES) do
+                        local cCount = catCounts[catDef.id] or 0
+                        if catDef.id ~= "custom" or cCount > 0 then
+                            local catLabel = string.format("Kategori: %s (%d)", catDef.title, cCount)
+                            uiBuy:addChildToggle(sm, catLabel, selectedCategory == catDef.id, "bp_cat_" .. catDef.id)
+                        end
+                    end
                 end
                 if #baseList == 0 then
                     if uiBuy.addChildTooltip then
-                        uiBuy:addChildTooltip(sm, "Kosong", "Tidak ada pack cocok dengan filter/pencarian ini.", "Info", false)
+                        uiBuy:addChildTooltip(sm, "Kosong", "Tidak ada pack cocok di kategori ini. Pilih 'All Packs' atau ubah Search.", "Info", false)
                     end
                 elseif uiBuy.addChildToggle then
-                    local slotNum = 0
                     for i = startIdx, endIdx do
-                        slotNum = slotNum + 1
                         local it = baseList[i]
-                        visiblePackMap[slotNum] = it
+                        visiblePackMap[i] = it
                         local pTxt = (tonumber(it.price) or 0) > 0 and (tostring(it.price) .. "g") or "Store"
                         local isSelected = (tostring(CFG.pack_name or ""):lower() == tostring(it.code or ""):lower())
                         local rowLabel = string.format("%d. %s - %s", i, sanitizeDialogText(it.title), pTxt)
-                        uiBuy:addChildToggle(sm, rowLabel, isSelected, "bp_dp_slot_" .. tostring(slotNum))
+                        local slotAlias = "bp_dp_slot_" .. tostring(i)
+                        uiBuy:addChildToggle(sm, rowLabel, isSelected, slotAlias)
+                        registerSingleAlias(slotAlias)
                     end
                 end
                 if uiBuy.addChildButton then
                     uiBuy:addChildButton(sm, "Apply Search", "bp_btn_filter_list")
-                    if totalPages > 1 then
-                        uiBuy:addChildButton(sm, "< Prev 5", "bp_btn_page_prev")
-                        uiBuy:addChildButton(sm, "Next 5 >", "bp_btn_page_next")
+                    if endIdx < totalMatched then
+                        local remain = totalMatched - endIdx
+                        local addStep = math.min(10, remain)
+                        uiBuy:addChildButton(sm, string.format("Load More (+%d)", addStep), "bp_btn_load_more")
+                        if totalMatched > endIdx + 10 then
+                            uiBuy:addChildButton(sm, string.format("Show All (%d)", totalMatched), "bp_btn_show_all")
+                        end
+                    end
+                    if packShowLimit > 5 and totalMatched > 5 then
+                        uiBuy:addChildButton(sm, "Tampilkan 5 Awal", "bp_btn_reset_5")
                     end
                     uiBuy:addChildButton(sm, "View List", "bp_btn_open_search_popup")
                 end
@@ -2270,9 +2336,9 @@ local function initBuyPackNativeUI()
 
     local function applySearchQuery(newQuery, notifyIfMultiple)
         CFG.shop_search = trimStr(newQuery)
-        packPage = 1
+        packShowLimit = 5
         STATE.last_seen_search_gl = readGLRawString("bp_shop_search")
-        local found = buildFilteredPackList(CFG.shop_search)
+        local found = buildFilteredPackList(CFG.shop_search, selectedCategory)
         local qL = CFG.shop_search:lower()
         if qL ~= "" and (#found == 1 or (found[1] and (found[1].code:lower() == qL or found[1].title:lower() == qL))) then
             applySelectedPack(found[1])
@@ -2396,6 +2462,20 @@ local function initBuyPackNativeUI()
                 stopBuyPack()
                 _BP.showWarningPopup("Bot Dihentikan", "Auto Buy Pack dihentikan.\nTotal dibeli: " .. tostring(STATE.packs_bought) .. " pack.", "bp_stop_pop")
             end
+        elseif name:sub(1, 7) == "bp_cat_" then
+            local wantOn = (value == true or value == 1 or value == "true" or value == "1")
+            local newCat = name:sub(8)
+            if wantOn and newCat ~= "" then
+                selectedCategory = newCat
+                packShowLimit = 5
+                local _, _, shownN, totalN = getActiveCatalogSlice()
+                rebuildBuyAndCustomTabs()
+                notifyUser(string.format("Kategori: %s (%d/%d pack)", getActiveCategoryTitle(selectedCategory), shownN, totalN))
+            elseif (not wantOn) and selectedCategory == newCat and newCat ~= "all" then
+                selectedCategory = "all"
+                packShowLimit = 5
+                rebuildBuyAndCustomTabs()
+            end
         elseif name:sub(1, 11) == "bp_dp_slot_" then
             local slotN = tonumber(name:sub(12))
             local wantOn = (value == true or value == 1 or value == "true" or value == "1")
@@ -2403,19 +2483,20 @@ local function initBuyPackNativeUI()
                 applySelectedPack(visiblePackMap[slotN])
                 rebuildBuyAndCustomTabs()
             end
-        elseif name == "bp_filter_custom" then
-            filterCustomOnly = (value == true or value == 1 or value == "true" or value == "1")
-            packPage = 1
+        elseif name == "bp_btn_load_more" then
+            local _, _, _, totalMatched = getActiveCatalogSlice()
+            packShowLimit = math.min(totalMatched, packShowLimit + 10)
             rebuildBuyAndCustomTabs()
-        elseif name == "bp_btn_page_prev" then
-            packPage = math.max(1, packPage - 1)
+            notifyUser(string.format("Menampilkan %d/%d pack (scroll ke bawah)", packShowLimit, totalMatched))
+        elseif name == "bp_btn_show_all" then
+            local _, _, _, totalMatched = getActiveCatalogSlice()
+            packShowLimit = math.max(5, totalMatched)
             rebuildBuyAndCustomTabs()
-            notifyUser("Halaman Pack: " .. tostring(packPage))
-        elseif name == "bp_btn_page_next" then
-            local _, _, _, totalPages = getActiveCatalogSlice()
-            packPage = math.min(totalPages, packPage + 1)
+            notifyUser(string.format("Menampilkan semua %d pack (scroll ke bawah)", totalMatched))
+        elseif name == "bp_btn_reset_5" then
+            packShowLimit = 5
             rebuildBuyAndCustomTabs()
-            notifyUser(string.format("Halaman Pack: %d/%d", packPage, totalPages))
+            notifyUser("Menampilkan 5 pack awal")
         elseif name:sub(1, 11) == "bp_cp_slot_" then
             local slotN = tonumber(name:sub(12))
             local wantOn = (value == true or value == 1 or value == "true" or value == "1")
@@ -2460,7 +2541,7 @@ local function initBuyPackNativeUI()
         elseif name == "bp_btn_open_search_popup" then
             ensureHooks()
             CFG.shop_search = trimStr(resolveLatestSearchQuery())
-            openPackPickerDialog(CFG.shop_search, packPage)
+            openPackPickerDialog(CFG.shop_search, selectedCategory)
         elseif name == "bp_btn_view_status" then
             local gemStr = "-"
             if getGems then
