@@ -1541,14 +1541,10 @@ local function setAutoCollectActive(enabled)
     if en then
         STATE.anti_take_active = false
     end
-    if setCheat then
-        pcall(setCheat, "Auto Collect", en)
-    end
     if not editToggle then return end
     if en then
         pcall(editToggle, "Anti Collect", false)
         pcall(editToggle, "Anti-Collect", false)
-        pcall(editToggle, "AntiCollect", false)
         pcall(editToggle, "Auto Collect", true)
         pcall(editToggle, "AutoCollect", true)
     else
@@ -1556,7 +1552,6 @@ local function setAutoCollectActive(enabled)
         pcall(editToggle, "AutoCollect", false)
         pcall(editToggle, "Anti Collect", true)
         pcall(editToggle, "Anti-Collect", true)
-        pcall(editToggle, "AntiCollect", true)
     end
 end
 
@@ -4817,17 +4812,10 @@ end
 
 function _IO.readGLBool(alias, fallback)
     if getValue then
-        for _, vtype in ipairs({ 0, 5 }) do
-            local ok, val = pcall(getValue, vtype, alias)
-            if ok and val ~= nil and type(val) ~= "table" then
-                if val == true or val == 1 or val == "true" or val == "1" then return true end
-                if val == false or val == 0 or val == "false" or val == "0" then return false end
-            end
-        end
-        local ok0, val0 = pcall(getValue, alias)
-        if ok0 and val0 ~= nil and type(val0) ~= "table" then
-            if val0 == true or val0 == 1 or val0 == "true" or val0 == "1" then return true end
-            if val0 == false or val0 == 0 or val0 == "false" or val0 == "0" then return false end
+        local ok, val = pcall(getValue, 0, alias)
+        if ok and val ~= nil and type(val) ~= "table" then
+            if val == true or val == 1 or val == "true" or val == "1" then return true end
+            if val == false or val == 0 or val == "false" or val == "0" then return false end
         end
     end
     return fallback
@@ -7099,7 +7087,7 @@ local UI_EDIT_STATE = {
     sl_idx = nil, sl_world = "", sl_door = "", sl_del = false, sl_w_dirty = false, sl_d_dirty = false,
 }
 
-local function pickEditableListItem(kind, listTbl, idx, isOn, maxSlots, prefix)
+local function pickEditableListItem(kind, listTbl, idx, isOn, prefix)
     if not idx or type(listTbl) ~= "table" or not listTbl[idx] then return end
     local idxKey = kind .. "_idx"
     local wKey   = kind .. "_world"
@@ -7107,6 +7095,7 @@ local function pickEditableListItem(kind, listTbl, idx, isOn, maxSlots, prefix)
     local delKey = kind .. "_del"
     local wdKey  = kind .. "_w_dirty"
     local ddKey  = kind .. "_d_dirty"
+    local prevIdx = UI_EDIT_STATE[idxKey]
     if isOn then
         UI_EDIT_STATE[idxKey] = idx
         UI_EDIT_STATE[wKey]   = tostring(listTbl[idx].name or "")
@@ -7117,8 +7106,8 @@ local function pickEditableListItem(kind, listTbl, idx, isOn, maxSlots, prefix)
         local prevIgnore = STATE.ignore_ui_sync
         STATE.ignore_ui_sync = true
         if editToggle then
-            for k = 1, math.max(maxSlots or 10, #listTbl) do
-                if k ~= idx then pcall(editToggle, prefix .. "_pick_" .. tostring(k), false) end
+            if prevIdx and prevIdx ~= idx and listTbl[prevIdx] then
+                pcall(editToggle, prefix .. "_pick_" .. tostring(prevIdx), false)
             end
             pcall(editToggle, prefix .. "_edit_del", false)
         end
@@ -7187,7 +7176,7 @@ local function applyEditableListAction(kind, listTbl, prefix, emptyMsg, delLabel
     if wantDel then
         local remName = listTbl[idx].name
         table.remove(listTbl, idx)
-        resetEditableListState(kind, prefix, #listTbl + 1)
+        resetEditableListState(kind, prefix, #listTbl)
         persistConfig()
         if onUpdated then pcall(onUpdated) end
         if sendNotification then pcall(sendNotification, delLabel .. ": " .. tostring(remName)) end
@@ -7665,20 +7654,30 @@ end
 rebuildWorldTabUI = function()
     if not addIntoModule then return end
     pcall(addIntoModule, buildWorldTabJSON(), "Boren Store")
+    local newAdded = false
     for i = 1, #(CFG.world_list or {}) do
-        if registerSingleAlias then registerSingleAlias("df_wl_pick_" .. tostring(i)) end
+        if registerSingleAlias and registerSingleAlias("df_wl_pick_" .. tostring(i)) then
+            newAdded = true
+        end
     end
+    if newAdded and applyHook then pcall(applyHook) end
 end
 
 rebuildStorageTabUI = function()
     if not addIntoModule then return end
     pcall(addIntoModule, buildStorageTabJSON(), "Boren Store")
+    local newAdded = false
     for i = 1, #(CFG.storage_tool_list or {}) do
-        if registerSingleAlias then registerSingleAlias("df_tl_pick_" .. tostring(i)) end
+        if registerSingleAlias and registerSingleAlias("df_tl_pick_" .. tostring(i)) then
+            newAdded = true
+        end
     end
     for i = 1, #(CFG.storage_seed_list or {}) do
-        if registerSingleAlias then registerSingleAlias("df_sl_pick_" .. tostring(i)) end
+        if registerSingleAlias and registerSingleAlias("df_sl_pick_" .. tostring(i)) then
+            newAdded = true
+        end
     end
+    if newAdded and applyHook then pcall(applyHook) end
 end
 
 -- Handle events from Native Growlauncher Menu ("Boren Store")
@@ -7740,7 +7739,7 @@ local function handleUIValue(vtype, name, value)
         return
     elseif name:sub(1, 11) == "df_wl_pick_" then
         local idx = tonumber(name:sub(12))
-        pickEditableListItem("wl", CFG.world_list, idx, toBoolVal(value), math.max(50, #(CFG.world_list or {})), "df_wl")
+        pickEditableListItem("wl", CFG.world_list, idx, toBoolVal(value), "df_wl")
         return
     elseif name == "df_wl_edit_world" then
         UI_EDIT_STATE.wl_world = tostring(value or ""):upper():gsub("%s+", "")
@@ -7983,7 +7982,7 @@ local function handleUIValue(vtype, name, value)
         return
     elseif name:sub(1, 11) == "df_tl_pick_" then
         local idx = tonumber(name:sub(12))
-        pickEditableListItem("tl", CFG.storage_tool_list, idx, toBoolVal(value), math.max(30, #(CFG.storage_tool_list or {})), "df_tl")
+        pickEditableListItem("tl", CFG.storage_tool_list, idx, toBoolVal(value), "df_tl")
         return
     elseif name == "df_tl_edit_world" then
         UI_EDIT_STATE.tl_world = tostring(value or ""):upper():gsub("%s+", "")
@@ -8078,7 +8077,7 @@ local function handleUIValue(vtype, name, value)
         return
     elseif name:sub(1, 11) == "df_sl_pick_" then
         local idx = tonumber(name:sub(12))
-        pickEditableListItem("sl", CFG.storage_seed_list, idx, toBoolVal(value), math.max(30, #(CFG.storage_seed_list or {})), "df_sl")
+        pickEditableListItem("sl", CFG.storage_seed_list, idx, toBoolVal(value), "df_sl")
         return
     elseif name == "df_sl_edit_world" then
         UI_EDIT_STATE.sl_world = tostring(value or ""):upper():gsub("%s+", "")
@@ -8309,8 +8308,15 @@ end
 
 -- Alias camelCase & PascalCase untuk OnValue
 onValue = OnValue
+_G.OnValue = OnValue
+_G.onValue = OnValue
 
--- Registrasi UI "Boren Store" saat script di-load (Hanya jika native tabs diaktifkan)
+-- Registrasi hook onvalue sebelum UI dibangun
+if addHook then
+    pcall(addHook, OnValue, "onvalue")
+end
+
+-- Registrasi UI "Boren Store" saat script di-load
 if true then
     CFG.enable_native_tabs = true
     registerNativeBorenStoreUI()
@@ -8320,11 +8326,11 @@ if true then
     updateSeedStorageDisplayList()
 end
 
--- Daftarkan setOnValue untuk semua alias UI agar tombol/input merespons di semua versi Growlauncher
+-- Daftarkan setOnValue untuk alias UI yang aktif agar tombol/input merespons di semua versi Growlauncher
 local registeredUIAliases = {}
 registerSingleAlias = function(aliasName)
-    if not setOnValue or not aliasName or aliasName == "" then return end
-    if registeredUIAliases[aliasName] then return end
+    if not setOnValue or not aliasName or aliasName == "" then return false end
+    if registeredUIAliases[aliasName] then return false end
     registeredUIAliases[aliasName] = true
     pcall(setOnValue, aliasName, function(a1, a2, a3)
         if a2 == aliasName then
@@ -8335,6 +8341,7 @@ registerSingleAlias = function(aliasName)
             OnValue(0, aliasName, a1)
         end
     end)
+    return true
 end
 
 local ALL_UI_ALIASES = {
@@ -8367,20 +8374,19 @@ if setOnValue then
     for _, aliasName in ipairs(ALL_UI_ALIASES) do
         registerSingleAlias(aliasName)
     end
-    for i = 1, math.max(50, #(CFG.world_list or {}) + 10) do registerSingleAlias("df_wl_pick_" .. tostring(i)) end
-    for i = 1, math.max(30, #(CFG.storage_tool_list or {}) + 10) do registerSingleAlias("df_tl_pick_" .. tostring(i)) end
-    for i = 1, math.max(30, #(CFG.storage_seed_list or {}) + 10) do registerSingleAlias("df_sl_pick_" .. tostring(i)) end
+    for i = 1, #(CFG.world_list or {}) do registerSingleAlias("df_wl_pick_" .. tostring(i)) end
+    for i = 1, #(CFG.storage_tool_list or {}) do registerSingleAlias("df_tl_pick_" .. tostring(i)) end
+    for i = 1, #(CFG.storage_seed_list or {}) do registerSingleAlias("df_sl_pick_" .. tostring(i)) end
 end
 
--- Daftarkan hook onvalue (sesuai docs/hooks/index.md: addHook lalu applyHook)
-if addHook then
-    pcall(addHook, onValue, "onvalue")
-end
 if applyHook then
     pcall(applyHook)
 end
 end
-initBorenStoreNativeUI()
+local okInitDFUI, errInitDFUI = pcall(initBorenStoreNativeUI)
+if not okInitDFUI and LogToConsole then
+    pcall(LogToConsole, "`4[Boren DF UI Init Err] " .. tostring(errInitDFUI))
+end
 
 if sendNotification then
     pcall(sendNotification, "Boren Store Auto DF siap!")
