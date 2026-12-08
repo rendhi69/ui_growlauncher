@@ -586,6 +586,7 @@ local STATE = {
     saving_storage          = false,
     anti_take_active        = false,
     auto_ignore_lock_active = false,
+    ignore_ui_sync          = false,
     df_dropped_spots        = {},
     error_logs              = {},
     error_count             = 0,
@@ -4814,6 +4815,24 @@ local function readGLString(alias, fallback)
     return fallback
 end
 
+function _IO.readGLBool(alias, fallback)
+    if getValue then
+        for _, vtype in ipairs({ 0, 5 }) do
+            local ok, val = pcall(getValue, vtype, alias)
+            if ok and val ~= nil and type(val) ~= "table" then
+                if val == true or val == 1 or val == "true" or val == "1" then return true end
+                if val == false or val == 0 or val == "false" or val == "0" then return false end
+            end
+        end
+        local ok0, val0 = pcall(getValue, alias)
+        if ok0 and val0 ~= nil and type(val0) ~= "table" then
+            if val0 == true or val0 == 1 or val0 == "true" or val0 == "1" then return true end
+            if val0 == false or val0 == 0 or val0 == "false" or val0 == "0" then return false end
+        end
+    end
+    return fallback
+end
+
 local function cleanItemName(name)
     if type(name) ~= "string" then return "" end
     -- Hapus kode warna Growtopia seperti `w, `o, `0-9, `b, `p, dsb.
@@ -6810,11 +6829,17 @@ local function processSingleWorld()
     local isForeignLock, foreignOwnerId, foreignLockName = _IO.detectForeignWorldLock(doorX, doorY)
     if isForeignLock then
         STATE.auto_ignore_lock_active = true
+        local prevIgnore = STATE.ignore_ui_sync
+        STATE.ignore_ui_sync = true
         if editToggle then pcall(editToggle, "df_ignore_lock", true) end
+        STATE.ignore_ui_sync = prevIgnore
         addLog(string.format("`e[Auto Ignore Lock] `wWorld %s dikunci oleh %s (Owner #%s, bukan akun ini). Ignore Lock diaktifkan otomatis!", worldName, tostring(foreignLockName), tostring(foreignOwnerId)))
         if sendNotification then pcall(sendNotification, "Bukan owner di " .. worldName .. " -> Auto Ignore Lock ON!") end
     elseif editToggle then
+        local prevIgnore = STATE.ignore_ui_sync
+        STATE.ignore_ui_sync = true
         pcall(editToggle, "df_ignore_lock", CFG.ignore_lock == true)
+        STATE.ignore_ui_sync = prevIgnore
     end
 
     local secState = inspectWorldSecurityState(doorX, doorY)
@@ -6908,7 +6933,12 @@ local function processSingleWorld()
     STATE.worlds_completed = STATE.worlds_completed + 1
     STATE.active_world = ""
     STATE.auto_ignore_lock_active = false
-    if editToggle then pcall(editToggle, "df_ignore_lock", CFG.ignore_lock == true) end
+    if editToggle then
+        local prevIgnore = STATE.ignore_ui_sync
+        STATE.ignore_ui_sync = true
+        pcall(editToggle, "df_ignore_lock", CFG.ignore_lock == true)
+        STATE.ignore_ui_sync = prevIgnore
+    end
     STATE.active_door = ""
     if updateWorldDisplayList then pcall(updateWorldDisplayList) end
     setStatus("World Selesai!", string.format("DF %s SELESAI! (Total: %d)", worldName, STATE.worlds_completed))
@@ -7064,10 +7094,123 @@ end
 
 local function initBorenStoreNativeUI()
 local UI_EDIT_STATE = {
-    wl_idx = nil, wl_world = "", wl_door = "", wl_del = false,
-    tl_idx = nil, tl_world = "", tl_door = "", tl_del = false,
-    sl_idx = nil, sl_world = "", sl_door = "", sl_del = false,
+    wl_idx = nil, wl_world = "", wl_door = "", wl_del = false, wl_w_dirty = false, wl_d_dirty = false,
+    tl_idx = nil, tl_world = "", tl_door = "", tl_del = false, tl_w_dirty = false, tl_d_dirty = false,
+    sl_idx = nil, sl_world = "", sl_door = "", sl_del = false, sl_w_dirty = false, sl_d_dirty = false,
 }
+
+local function pickEditableListItem(kind, listTbl, idx, isOn, maxSlots, prefix)
+    if not idx or type(listTbl) ~= "table" or not listTbl[idx] then return end
+    local idxKey = kind .. "_idx"
+    local wKey   = kind .. "_world"
+    local dKey   = kind .. "_door"
+    local delKey = kind .. "_del"
+    local wdKey  = kind .. "_w_dirty"
+    local ddKey  = kind .. "_d_dirty"
+    if isOn then
+        UI_EDIT_STATE[idxKey] = idx
+        UI_EDIT_STATE[wKey]   = tostring(listTbl[idx].name or "")
+        UI_EDIT_STATE[dKey]   = tostring(listTbl[idx].door or "")
+        UI_EDIT_STATE[delKey] = false
+        UI_EDIT_STATE[wdKey]  = false
+        UI_EDIT_STATE[ddKey]  = false
+        local prevIgnore = STATE.ignore_ui_sync
+        STATE.ignore_ui_sync = true
+        if editToggle then
+            for k = 1, math.max(maxSlots or 10, #listTbl) do
+                if k ~= idx then pcall(editToggle, prefix .. "_pick_" .. tostring(k), false) end
+            end
+            pcall(editToggle, prefix .. "_edit_del", false)
+        end
+        if editValue then
+            pcall(editValue, prefix .. "_edit_world", UI_EDIT_STATE[wKey])
+            pcall(editValue, prefix .. "_edit_door", UI_EDIT_STATE[dKey])
+        end
+        STATE.ignore_ui_sync = prevIgnore
+        if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE[wKey]) end
+    elseif UI_EDIT_STATE[idxKey] == idx then
+        UI_EDIT_STATE[idxKey] = nil
+    end
+end
+
+local function resetEditableListState(kind, prefix, toggleCount)
+    UI_EDIT_STATE[kind .. "_idx"]     = nil
+    UI_EDIT_STATE[kind .. "_world"]   = ""
+    UI_EDIT_STATE[kind .. "_door"]    = ""
+    UI_EDIT_STATE[kind .. "_del"]     = false
+    UI_EDIT_STATE[kind .. "_w_dirty"] = false
+    UI_EDIT_STATE[kind .. "_d_dirty"] = false
+    if prefix then
+        local prevIgnore = STATE.ignore_ui_sync
+        STATE.ignore_ui_sync = true
+        if editToggle then
+            for k = 1, (toggleCount or 0) do
+                pcall(editToggle, prefix .. "_pick_" .. tostring(k), false)
+            end
+            pcall(editToggle, prefix .. "_edit_del", false)
+        end
+        if editValue then
+            pcall(editValue, prefix .. "_edit_world", "")
+            pcall(editValue, prefix .. "_edit_door", "")
+        end
+        STATE.ignore_ui_sync = prevIgnore
+    end
+end
+
+local function applyEditableListAction(kind, listTbl, prefix, emptyMsg, delLabel, editLabel, onUpdated)
+    local idxKey = kind .. "_idx"
+    local wKey   = kind .. "_world"
+    local dKey   = kind .. "_door"
+    local delKey = kind .. "_del"
+    local wdKey  = kind .. "_w_dirty"
+    local ddKey  = kind .. "_d_dirty"
+
+    local idx = UI_EDIT_STATE[idxKey]
+    if (not idx or not listTbl[idx]) and _IO.readGLBool then
+        for k = 1, #listTbl do
+            if _IO.readGLBool(prefix .. "_pick_" .. tostring(k), false) then
+                idx = k
+                UI_EDIT_STATE[idxKey] = k
+                if not UI_EDIT_STATE[wdKey] then UI_EDIT_STATE[wKey] = tostring(listTbl[k].name or "") end
+                if not UI_EDIT_STATE[ddKey] then UI_EDIT_STATE[dKey] = tostring(listTbl[k].door or "") end
+                break
+            end
+        end
+    end
+
+    if not idx or not listTbl[idx] then
+        if sendNotification then pcall(sendNotification, emptyMsg) end
+        return
+    end
+
+    local wantDel = (UI_EDIT_STATE[delKey] == true) or (_IO.readGLBool and _IO.readGLBool(prefix .. "_edit_del", false) == true)
+    if wantDel then
+        local remName = listTbl[idx].name
+        table.remove(listTbl, idx)
+        resetEditableListState(kind, prefix, #listTbl + 1)
+        persistConfig()
+        if onUpdated then pcall(onUpdated) end
+        if sendNotification then pcall(sendNotification, delLabel .. ": " .. tostring(remName)) end
+    else
+        local nw = UI_EDIT_STATE[wdKey]
+            and tostring(UI_EDIT_STATE[wKey] or "")
+            or readGLString(prefix .. "_edit_world", UI_EDIT_STATE[wKey] or "")
+        nw = tostring(nw or ""):upper():gsub("%s+", "")
+        local nd = UI_EDIT_STATE[ddKey]
+            and tostring(UI_EDIT_STATE[dKey] or "")
+            or readGLString(prefix .. "_edit_door", UI_EDIT_STATE[dKey] or "")
+        nd = tostring(nd or ""):gsub("%s+", "")
+
+        if nw ~= "" then listTbl[idx].name = nw end
+        listTbl[idx].door = nd
+        local updatedName = listTbl[idx].name
+
+        resetEditableListState(kind, prefix, #listTbl)
+        persistConfig()
+        if onUpdated then pcall(onUpdated) end
+        if sendNotification then pcall(sendNotification, editLabel .. ": " .. tostring(updatedName)) end
+    end
+end
 
 local function formatLiveListBody(items, emptyText, withStatus)
     if type(items) ~= "table" or #items == 0 then
@@ -7546,6 +7689,7 @@ local function toBoolVal(v)
 end
 
 local function handleUIValue(vtype, name, value)
+    if STATE.ignore_ui_sync then return end
     -- Shift argumen jika GrowLauncher memanggil onValue(alias, value) atau alias ada di vtype
     if type(vtype) == "string" and (name == nil or type(name) ~= "string" or (type(name) == "string" and vtype:sub(1, 3) == "df_")) then
         value = name
@@ -7596,62 +7740,24 @@ local function handleUIValue(vtype, name, value)
         return
     elseif name:sub(1, 11) == "df_wl_pick_" then
         local idx = tonumber(name:sub(12))
-        if idx and CFG.world_list[idx] then
-            if toBoolVal(value) then
-                UI_EDIT_STATE.wl_idx = idx
-                UI_EDIT_STATE.wl_world = CFG.world_list[idx].name or ""
-                UI_EDIT_STATE.wl_door = CFG.world_list[idx].door or ""
-                UI_EDIT_STATE.wl_del = false
-                if editValue then
-                    pcall(editValue, "df_wl_edit_world", UI_EDIT_STATE.wl_world)
-                    pcall(editValue, "df_wl_edit_door", UI_EDIT_STATE.wl_door)
-                end
-                if editToggle then pcall(editToggle, "df_wl_edit_del", false) end
-                if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE.wl_world) end
-            elseif UI_EDIT_STATE.wl_idx == idx then
-                UI_EDIT_STATE.wl_idx = nil
-            end
-        end
+        pickEditableListItem("wl", CFG.world_list, idx, toBoolVal(value), math.max(50, #(CFG.world_list or {})), "df_wl")
         return
     elseif name == "df_wl_edit_world" then
         UI_EDIT_STATE.wl_world = tostring(value or ""):upper():gsub("%s+", "")
+        UI_EDIT_STATE.wl_w_dirty = true
         return
     elseif name == "df_wl_edit_door" then
         UI_EDIT_STATE.wl_door = tostring(value or ""):gsub("%s+", "")
+        UI_EDIT_STATE.wl_d_dirty = true
         return
     elseif name == "df_wl_edit_del" then
         UI_EDIT_STATE.wl_del = toBoolVal(value)
         return
     elseif name == "df_btn_wl_apply" then
-        local idx = UI_EDIT_STATE.wl_idx
-        if not idx or not CFG.world_list[idx] then
-            if sendNotification then pcall(sendNotification, "Pilih dulu salah satu world dari daftar!") end
-            return
-        end
-        if UI_EDIT_STATE.wl_del then
-            local remName = CFG.world_list[idx].name
-            table.remove(CFG.world_list, idx)
-            UI_EDIT_STATE.wl_idx = nil
-            UI_EDIT_STATE.wl_world = ""
-            UI_EDIT_STATE.wl_door = ""
-            UI_EDIT_STATE.wl_del = false
-            persistConfig()
+        applyEditableListAction("wl", CFG.world_list, "df_wl", "Pilih dulu salah satu world dari daftar!", "World dihapus", "World diperbarui", function()
             updateWorldDisplayList()
-            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
-            if sendNotification then pcall(sendNotification, "World dihapus: " .. tostring(remName)) end
-        else
-            local nw = readGLString("df_wl_edit_world", UI_EDIT_STATE.wl_world):upper():gsub("%s+", "")
-            local nd = readGLString("df_wl_edit_door", UI_EDIT_STATE.wl_door):gsub("%s+", "")
-            if nw ~= "" then CFG.world_list[idx].name = nw end
-            CFG.world_list[idx].door = nd
-            UI_EDIT_STATE.wl_idx = nil
-            UI_EDIT_STATE.wl_world = ""
-            UI_EDIT_STATE.wl_door = ""
-            persistConfig()
-            updateWorldDisplayList()
-            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
-            if sendNotification then pcall(sendNotification, "World diperbarui: " .. tostring(CFG.world_list[idx].name)) end
-        end
+            if rebuildWorldTabUI then rebuildWorldTabUI() end
+        end)
         return
     elseif name == "df_btn_wl_live" then
         if sendDialog then
@@ -7716,7 +7822,7 @@ local function handleUIValue(vtype, name, value)
         CFG.manual_door_text = ""
         STATE.buf_world_name = ""
         STATE.buf_world_door = ""
-        UI_EDIT_STATE.wl_idx = nil
+        resetEditableListState("wl", "df_wl", 0)
         persistConfig()
         updateWorldDisplayList()
         if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
@@ -7750,6 +7856,7 @@ local function handleUIValue(vtype, name, value)
         local fIn = readGLString("df_world_file", "")
         if fIn ~= "" then CFG.world_file_name = fIn:gsub("^%s+", ""):gsub("%s+$", "") end
         loadWorldListFromStorage(true)
+        resetEditableListState("wl", "df_wl", #(CFG.world_list or {}))
         if updateWorldDisplayList then updateWorldDisplayList() end
         if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
     elseif name == "df_world_random" then
@@ -7876,62 +7983,29 @@ local function handleUIValue(vtype, name, value)
         return
     elseif name:sub(1, 11) == "df_tl_pick_" then
         local idx = tonumber(name:sub(12))
-        if idx and CFG.storage_tool_list[idx] then
-            if toBoolVal(value) then
-                UI_EDIT_STATE.tl_idx = idx
-                UI_EDIT_STATE.tl_world = CFG.storage_tool_list[idx].name or ""
-                UI_EDIT_STATE.tl_door = CFG.storage_tool_list[idx].door or ""
-                UI_EDIT_STATE.tl_del = false
-                if editValue then
-                    pcall(editValue, "df_tl_edit_world", UI_EDIT_STATE.tl_world)
-                    pcall(editValue, "df_tl_edit_door", UI_EDIT_STATE.tl_door)
-                end
-                if editToggle then pcall(editToggle, "df_tl_edit_del", false) end
-                if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE.tl_world) end
-            elseif UI_EDIT_STATE.tl_idx == idx then
-                UI_EDIT_STATE.tl_idx = nil
-            end
-        end
+        pickEditableListItem("tl", CFG.storage_tool_list, idx, toBoolVal(value), math.max(30, #(CFG.storage_tool_list or {})), "df_tl")
         return
     elseif name == "df_tl_edit_world" then
         UI_EDIT_STATE.tl_world = tostring(value or ""):upper():gsub("%s+", "")
+        UI_EDIT_STATE.tl_w_dirty = true
         return
     elseif name == "df_tl_edit_door" then
         UI_EDIT_STATE.tl_door = tostring(value or ""):gsub("%s+", "")
+        UI_EDIT_STATE.tl_d_dirty = true
         return
     elseif name == "df_tl_edit_del" then
         UI_EDIT_STATE.tl_del = toBoolVal(value)
         return
     elseif name == "df_btn_tl_apply" then
-        local idx = UI_EDIT_STATE.tl_idx
-        if not idx or not CFG.storage_tool_list[idx] then
-            if sendNotification then pcall(sendNotification, "Pilih dulu Tool Storage dari daftar!") end
-            return
-        end
-        if UI_EDIT_STATE.tl_del then
-            local remName = CFG.storage_tool_list[idx].name
-            table.remove(CFG.storage_tool_list, idx)
-            UI_EDIT_STATE.tl_idx = nil
-            UI_EDIT_STATE.tl_world = ""
-            UI_EDIT_STATE.tl_door = ""
-            UI_EDIT_STATE.tl_del = false
-            persistConfig()
+        applyEditableListAction("tl", CFG.storage_tool_list, "df_tl", "Pilih dulu Tool Storage dari daftar!", "Tool Storage dihapus", "Tool Storage diperbarui", function()
+            if #(CFG.storage_tool_list or {}) == 0 then
+                CFG.storage_pack_world = ""
+                CFG.storage_pack_door = ""
+                persistConfig()
+            end
             if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
-            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
-            if sendNotification then pcall(sendNotification, "Tool Storage dihapus: " .. tostring(remName)) end
-        else
-            local nw = readGLString("df_tl_edit_world", UI_EDIT_STATE.tl_world):upper():gsub("%s+", "")
-            local nd = readGLString("df_tl_edit_door", UI_EDIT_STATE.tl_door):gsub("%s+", "")
-            if nw ~= "" then CFG.storage_tool_list[idx].name = nw end
-            CFG.storage_tool_list[idx].door = nd
-            UI_EDIT_STATE.tl_idx = nil
-            UI_EDIT_STATE.tl_world = ""
-            UI_EDIT_STATE.tl_door = ""
-            persistConfig()
-            if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
-            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
-            if sendNotification then pcall(sendNotification, "Tool Storage diperbarui: " .. tostring(CFG.storage_tool_list[idx].name)) end
-        end
+            if rebuildStorageTabUI then rebuildStorageTabUI() end
+        end)
         return
     elseif name == "df_btn_tl_live" then
         if sendDialog then
@@ -7946,7 +8020,7 @@ local function handleUIValue(vtype, name, value)
         CFG.storage_tool_list = {}
         CFG.storage_pack_world = ""
         CFG.storage_pack_door = ""
-        UI_EDIT_STATE.tl_idx = nil
+        resetEditableListState("tl", "df_tl", 0)
         persistConfig()
         if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
         if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
@@ -8004,62 +8078,29 @@ local function handleUIValue(vtype, name, value)
         return
     elseif name:sub(1, 11) == "df_sl_pick_" then
         local idx = tonumber(name:sub(12))
-        if idx and CFG.storage_seed_list[idx] then
-            if toBoolVal(value) then
-                UI_EDIT_STATE.sl_idx = idx
-                UI_EDIT_STATE.sl_world = CFG.storage_seed_list[idx].name or ""
-                UI_EDIT_STATE.sl_door = CFG.storage_seed_list[idx].door or ""
-                UI_EDIT_STATE.sl_del = false
-                if editValue then
-                    pcall(editValue, "df_sl_edit_world", UI_EDIT_STATE.sl_world)
-                    pcall(editValue, "df_sl_edit_door", UI_EDIT_STATE.sl_door)
-                end
-                if editToggle then pcall(editToggle, "df_sl_edit_del", false) end
-                if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE.sl_world) end
-            elseif UI_EDIT_STATE.sl_idx == idx then
-                UI_EDIT_STATE.sl_idx = nil
-            end
-        end
+        pickEditableListItem("sl", CFG.storage_seed_list, idx, toBoolVal(value), math.max(30, #(CFG.storage_seed_list or {})), "df_sl")
         return
     elseif name == "df_sl_edit_world" then
         UI_EDIT_STATE.sl_world = tostring(value or ""):upper():gsub("%s+", "")
+        UI_EDIT_STATE.sl_w_dirty = true
         return
     elseif name == "df_sl_edit_door" then
         UI_EDIT_STATE.sl_door = tostring(value or ""):gsub("%s+", "")
+        UI_EDIT_STATE.sl_d_dirty = true
         return
     elseif name == "df_sl_edit_del" then
         UI_EDIT_STATE.sl_del = toBoolVal(value)
         return
     elseif name == "df_btn_sl_apply" then
-        local idx = UI_EDIT_STATE.sl_idx
-        if not idx or not CFG.storage_seed_list[idx] then
-            if sendNotification then pcall(sendNotification, "Pilih dulu Seed Storage dari daftar!") end
-            return
-        end
-        if UI_EDIT_STATE.sl_del then
-            local remName = CFG.storage_seed_list[idx].name
-            table.remove(CFG.storage_seed_list, idx)
-            UI_EDIT_STATE.sl_idx = nil
-            UI_EDIT_STATE.sl_world = ""
-            UI_EDIT_STATE.sl_door = ""
-            UI_EDIT_STATE.sl_del = false
-            persistConfig()
+        applyEditableListAction("sl", CFG.storage_seed_list, "df_sl", "Pilih dulu Seed Storage dari daftar!", "Seed Storage dihapus", "Seed Storage diperbarui", function()
+            if #(CFG.storage_seed_list or {}) == 0 then
+                CFG.storage_seed_world = ""
+                CFG.storage_seed_door = ""
+                persistConfig()
+            end
             if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
-            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
-            if sendNotification then pcall(sendNotification, "Seed Storage dihapus: " .. tostring(remName)) end
-        else
-            local nw = readGLString("df_sl_edit_world", UI_EDIT_STATE.sl_world):upper():gsub("%s+", "")
-            local nd = readGLString("df_sl_edit_door", UI_EDIT_STATE.sl_door):gsub("%s+", "")
-            if nw ~= "" then CFG.storage_seed_list[idx].name = nw end
-            CFG.storage_seed_list[idx].door = nd
-            UI_EDIT_STATE.sl_idx = nil
-            UI_EDIT_STATE.sl_world = ""
-            UI_EDIT_STATE.sl_door = ""
-            persistConfig()
-            if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
-            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
-            if sendNotification then pcall(sendNotification, "Seed Storage diperbarui: " .. tostring(CFG.storage_seed_list[idx].name)) end
-        end
+            if rebuildStorageTabUI then rebuildStorageTabUI() end
+        end)
         return
     elseif name == "df_btn_sl_live" then
         if sendDialog then
@@ -8074,7 +8115,7 @@ local function handleUIValue(vtype, name, value)
         CFG.storage_seed_list = {}
         CFG.storage_seed_world = ""
         CFG.storage_seed_door = ""
-        UI_EDIT_STATE.sl_idx = nil
+        resetEditableListState("sl", "df_sl", 0)
         persistConfig()
         if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
         if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
@@ -8280,8 +8321,11 @@ if true then
 end
 
 -- Daftarkan setOnValue untuk semua alias UI agar tombol/input merespons di semua versi Growlauncher
+local registeredUIAliases = {}
 registerSingleAlias = function(aliasName)
     if not setOnValue or not aliasName or aliasName == "" then return end
+    if registeredUIAliases[aliasName] then return end
+    registeredUIAliases[aliasName] = true
     pcall(setOnValue, aliasName, function(a1, a2, a3)
         if a2 == aliasName then
             OnValue(a1, a2, a3)
@@ -8323,9 +8367,9 @@ if setOnValue then
     for _, aliasName in ipairs(ALL_UI_ALIASES) do
         registerSingleAlias(aliasName)
     end
-    for i = 1, #(CFG.world_list or {}) do registerSingleAlias("df_wl_pick_" .. tostring(i)) end
-    for i = 1, #(CFG.storage_tool_list or {}) do registerSingleAlias("df_tl_pick_" .. tostring(i)) end
-    for i = 1, #(CFG.storage_seed_list or {}) do registerSingleAlias("df_sl_pick_" .. tostring(i)) end
+    for i = 1, math.max(50, #(CFG.world_list or {}) + 10) do registerSingleAlias("df_wl_pick_" .. tostring(i)) end
+    for i = 1, math.max(30, #(CFG.storage_tool_list or {}) + 10) do registerSingleAlias("df_tl_pick_" .. tostring(i)) end
+    for i = 1, math.max(30, #(CFG.storage_seed_list or {}) + 10) do registerSingleAlias("df_sl_pick_" .. tostring(i)) end
 end
 
 -- Daftarkan hook onvalue (sesuai docs/hooks/index.md: addHook lalu applyHook)
