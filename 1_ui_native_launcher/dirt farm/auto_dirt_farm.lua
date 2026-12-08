@@ -536,7 +536,7 @@ local CFG = {
     use_modfly          = loadPref("use_modfly", true),
     auto_reconnect      = loadPref("auto_reconnect", true),
     clear_sides         = loadPref("clear_sides", true),
-    break_3_mode        = loadPref("break_3_mode", true),
+    break_3_mode        = (loadPref("break_3_mode_v2", true) ~= false),
     break_cave_bg       = loadPref("break_cave_bg", true),
     break_lava          = loadPref("break_lava", true),
     break_rock          = loadPref("break_rock", false),
@@ -585,6 +585,7 @@ local STATE = {
     runtime_hooks_installed = false,
     saving_storage          = false,
     anti_take_active        = false,
+    auto_ignore_lock_active = false,
     df_dropped_spots        = {},
     error_logs              = {},
     error_count             = 0,
@@ -1535,10 +1536,18 @@ local function isOnMainDoor()
 end
 
 local function setAutoCollectActive(enabled)
+    local en = (enabled == true)
+    if en then
+        STATE.anti_take_active = false
+    end
+    if setCheat then
+        pcall(setCheat, "Auto Collect", en)
+    end
     if not editToggle then return end
-    if enabled then
+    if en then
         pcall(editToggle, "Anti Collect", false)
         pcall(editToggle, "Anti-Collect", false)
+        pcall(editToggle, "AntiCollect", false)
         pcall(editToggle, "Auto Collect", true)
         pcall(editToggle, "AutoCollect", true)
     else
@@ -1546,6 +1555,7 @@ local function setAutoCollectActive(enabled)
         pcall(editToggle, "AutoCollect", false)
         pcall(editToggle, "Anti Collect", true)
         pcall(editToggle, "Anti-Collect", true)
+        pcall(editToggle, "AntiCollect", true)
     end
 end
 
@@ -1846,53 +1856,58 @@ end
 
 local function collectNearbyFloating(centerX, centerY, customRadius, quickMode, forceCollect)
     if ((not CFG.auto_collect) and (not forceCollect)) or STATE.saving_storage then return 0 end
-    local objs = getWorldObjectsSafe()
-    if not objs then return 0 end
+    if STATE.anti_take_active then
+        STATE.anti_take_active = false
+    end
 
     local px, py = getPlayerTilePos()
     local refX = centerX or px
     local refY = centerY or py
     if not refX or not refY then return 0 end
 
-    -- Selalu hormati penuh CFG.collect_range (jangan dipangkas ke 2 tile saat quickMode)
+    -- Selalu hormati penuh CFG.collect_range (jangan dipangkas saat quickMode)
     local radius = customRadius or CFG.collect_range or 3
+    local targets = {}
+
+    forEachWorldObject(function(itemid, uid, amt, oxPx, oyPx)
+        if not STATE.running then return end
+        local ox = math.floor((oxPx + 10) / 32)
+        local oy = math.floor((oyPx + 10) / 32)
+        local dist = math.max(math.abs(ox - refX), math.abs(oy - refY))
+        local spotKey = tostring(ox) .. "," .. tostring(oy)
+        -- Ambil semua drop termasuk Lava Block (ITEM.LAVA) selama spot bukan hasil drop kita sendiri
+        if dist <= radius and (not STATE.df_dropped_spots[spotKey]) then
+            if getInvCount(itemid) < 200 then
+                table.insert(targets, { id = uid, itemid = itemid, ox = ox, oy = oy, px = oxPx, py = oyPx })
+            end
+        end
+    end)
+
     local collected = 0
-
-    for _, obj in pairs(objs) do
+    for _, obj in ipairs(targets) do
         if not STATE.running then break end
-        if obj and obj.pos and obj.id then
-            local ox = math.floor((obj.pos.x + 10) / 32)
-            local oy = math.floor((obj.pos.y + 10) / 32)
-            local itemid = obj.itemid or 0
-            local dist = math.max(math.abs(ox - refX), math.abs(oy - refY))
-
-            local spotKey = tostring(ox) .. "," .. tostring(oy)
-            -- Lava block (ITEM.LAVA) hanya boleh diambil jika save_lava_block diaktifkan oleh user
-            local isLavaBlock = (itemid == ITEM.LAVA)
-            local lavaBlockAllowed = isLavaBlock and CFG.save_lava_block
-            if dist <= radius and (not isLavaBlock or lavaBlockAllowed) and (not STATE.df_dropped_spots[spotKey]) then
-                local curAmt = getInvCount(itemid)
-                if curAmt < 200 then
-                    local curPx, curPy = getPlayerTilePos()
-                    local pDist = (curPx and curPy) and math.max(math.abs(ox - curPx), math.abs(oy - curPy)) or 99
-                    -- Server Growtopia menolak pickup bila terlalu jauh (> 1 tile bila tidak quick, atau > 2 tile saat quick); hampiri dulu agar item di dalam area collect_range benar-benar terambil!
-                    local needWalk = (not quickMode and pDist > 1) or (pDist > 2)
-                    if needWalk and isTileSafeToStand(ox, oy) then
-                        moveSafeTo(ox, oy)
-                    end
-                    -- Sesuai docs structs/game-objects.md: paket type 11 mengirim koord objek (obj.pos.x, obj.pos.y)
-                    pcall(sendPacketRaw, false, {
-                        type  = 11,
-                        value = obj.id,
-                        x     = obj.pos.x,
-                        y     = obj.pos.y,
-                    })
-                    if not quickMode then
-                        safeSleep(20)
-                    end
-                    collected = collected + 1
+        if getInvCount(obj.itemid) < 200 then
+            local curPx, curPy = getPlayerTilePos()
+            local pDist = (curPx and curPy) and math.max(math.abs(obj.ox - curPx), math.abs(obj.oy - curPy)) or 99
+            -- Server Growtopia menolak pickup diagonal jarak >= 2 tile; hampiri dulu agar item (termasuk Lava & Seed) pasti terambil!
+            local needWalk = (pDist >= 2)
+            if needWalk then
+                if isTileSafeToStand(obj.ox, obj.oy) then
+                    moveSafeTo(obj.ox, obj.oy)
+                else
+                    moveAdjacentSafe(obj.ox, obj.oy)
                 end
             end
+            pcall(sendPacketRaw, false, {
+                type  = 11,
+                value = obj.id,
+                x     = obj.px,
+                y     = obj.py,
+            })
+            if not quickMode then
+                safeSleep(20)
+            end
+            collected = collected + 1
         end
     end
     return collected
@@ -3671,6 +3686,62 @@ end
 -- ============================================================================
 
 -- Inspect whether the current world ALREADY has WL, SL, Jammer, Door ID, and Blocker Doors installed
+function _IO.isIgnoreLockEffective()
+    return (CFG.ignore_lock == true) or (STATE.auto_ignore_lock_active == true)
+end
+
+function _IO.detectForeignWorldLock(doorX, doorY)
+    local me = nil
+    pcall(function() if getLocal then me = getLocal() end end)
+    local myUserID = tonumber(me and (me.userID or me.userId)) or 0
+    if myUserID <= 0 then return false, 0, "" end
+
+    local tiles = nil
+    local okT, resTiles = pcall(function() return getTiles and getTiles() end)
+    if okT and type(resTiles) == "table" then
+        tiles = resTiles
+    end
+
+    local function checkTileLock(t)
+        if not t then return false, 0, "" end
+        local fg = tonumber(t.fg) or 0
+        if fg <= 0 then return false, 0, "" end
+        if OTHER_LOCKS[fg] or isAnyLockItemID(fg) then
+            local ownerId = 0
+            pcall(function()
+                if t.extra then
+                    ownerId = tonumber(t.extra.owner or t.extra.owner_signed) or 0
+                end
+            end)
+            if ownerId > 0 and ownerId ~= myUserID then
+                return true, ownerId, resolveItemName(fg)
+            end
+        end
+        return false, 0, ""
+    end
+
+    if tiles then
+        for _, t in pairs(tiles) do
+            local isF, oid, lname = checkTileLock(t)
+            if isF then return true, oid, lname end
+        end
+    elseif doorX and doorY then
+        for dy = -4, 4 do
+            for dx = -5, 5 do
+                local cx, cy = doorX + dx, doorY + dy
+                if cx >= 0 and cx <= 99 and cy >= 0 and cy <= 59 then
+                    local ok, t = pcall(getTile, cx, cy)
+                    if ok and t then
+                        local isF, oid, lname = checkTileLock(t)
+                        if isF then return true, oid, lname end
+                    end
+                end
+            end
+        end
+    end
+    return false, 0, ""
+end
+
 local function inspectWorldSecurityState(doorX, doorY)
     local info = {
         has_wl            = false,
@@ -4256,7 +4327,7 @@ end
 
 -- Only require tools that are NOT yet placed in the current world
 local function ensureToolsFromStorage(existingSec, returnWorld, returnDoor)
-    if CFG.ignore_lock then return true end
+    if _IO.isIgnoreLockEffective() then return true end
     -- Auto-fallback Door ID & Blocker jika belum diset atau jika tas memiliki Wooden Door (12) / alternatif valid
     if CFG.use_id_door and not (existingSec and existingSec.has_id_door) then
         local did = tonumber(CFG.id_door_itemid) or 0
@@ -4583,13 +4654,43 @@ end
 -- ============================================================================
 
 function _IO.generateRandomWorldName(length, useNumbers)
-    pcall(function() math.randomseed(os.time() + (getTime and getTime() or 0) + math.random(1, 999999)) end)
+    pcall(function()
+        local tNow = tonumber(os and os.time and os.time() or 0) or 0
+        local tExtra = 0
+        if getTime then
+            local okGt, gt = pcall(getTime)
+            if okGt and tonumber(gt) then tExtra = tonumber(gt) end
+        end
+        math.randomseed(tNow + tExtra + math.random(1, 999999))
+    end)
     local len = math.max(4, math.min(12, tonumber(length) or 6))
-    local chars = useNumbers and "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" or "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    local letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    local alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    if not useNumbers then
+        local res = {}
+        for i = 1, len do
+            local idx = math.random(1, #letters)
+            res[i] = letters:sub(idx, idx)
+        end
+        return table.concat(res)
+    end
+    -- Campuran huruf + angka valid (diawali huruf agar tidak menghasilkan nama world angka murni)
     local res = {}
-    for i = 1, len do
-        local idx = math.random(1, #chars)
-        res[i] = chars:sub(idx, idx)
+    local fIdx = math.random(1, #letters)
+    res[1] = letters:sub(fIdx, fIdx)
+    for i = 2, len do
+        local idx = math.random(1, #alnum)
+        res[i] = alnum:sub(idx, idx)
+    end
+    -- Pastikan minimal 1 digit ikut tercampur bila mode Mix Numbers aktif
+    local hasDigit = false
+    for i = 2, len do
+        if res[i]:match("%d") then hasDigit = true; break end
+    end
+    if not hasDigit and len >= 2 then
+        local dPos = math.random(2, len)
+        local dVal = tostring(math.random(0, 9))
+        res[dPos] = dVal
     end
     return table.concat(res):upper()
 end
@@ -4625,14 +4726,24 @@ function _IO.isCurrentWorldUsableForRandom()
         end
     end
 
-    local okPl, players = pcall(getPlayerList)
-    local okLoc, myLocal = pcall(getLocal)
-    if okPl and players and okLoc and myLocal then
-        for _, p in pairs(players) do
-            if p and p.netID ~= myLocal.netID then
-                return false, "Ada player lain (" .. tostring(p.name) .. ")"
+    local foundForeignPlayer = nil
+    pcall(function()
+        if not (getPlayerList and getLocal) then return end
+        local okPl, players = pcall(getPlayerList)
+        local okLoc, myLocal = pcall(getLocal)
+        if not (okPl and players and okLoc and myLocal) then return end
+        local myNet = tonumber(myLocal.netID or myLocal.netId)
+        if type(players) == "table" then
+            for _, p in pairs(players) do
+                if p and tonumber(p.netID or p.netId) ~= myNet then
+                    foundForeignPlayer = tostring(p.name or "Player")
+                    break
+                end
             end
         end
+    end)
+    if foundForeignPlayer then
+        return false, "Ada player lain (" .. foundForeignPlayer .. ")"
     end
 
     local dx, dy = findMainDoor()
@@ -4676,7 +4787,7 @@ function _IO.quickScanCandidateWorld(candidate)
         safeSleep(250)
     end
     if not arrived then
-        return false, "Gagal masuk world (inaccessible/locked/timeout)"
+        return false, "Skip world (locked/inaccessible/timeout)"
     end
 
     -- Tunggu tile termuat (minimal warpDelay ms)
@@ -5115,7 +5226,7 @@ end
 -- Stage A: Setup Locks, Jammer, Door ID & Blocker Doors (Standar Murni Auto Dirt Farm)
 -- VALIDASI: Jika sudah terpasang, otomatis skip pembuatan ulang & langsung lanjut proses DF!
 local function setupWorldLocks(doorX, doorY, existingSec)
-    if CFG.ignore_lock then
+    if _IO.isIgnoreLockEffective() then
         addLog("`2[Ignore Lock] `wMelewati setup lock/security, langsung mulai proses DF...")
         return ""
     end
@@ -5541,6 +5652,7 @@ local function standAndBreak3AtCol(worldName, activeDoorID, doorX, doorY, x, cen
     end
 
     if CFG.auto_collect then
+        safeSleep(45)
         collectNearbyFloating(x, centerY, CFG.collect_range, true)
     end
     checkTrashAndSeeds(worldName, activeDoorID)
@@ -5732,6 +5844,7 @@ local function clearWorldDirtFarm(worldName, activeDoorID, doorX, doorY)
         addLog("`4[Safety Guard] `wDicegah clear di Storage/world salah (" .. tostring(getWorldNameSafe()) .. " != " .. tostring(worldName) .. ").")
         return false
     end
+    setAutoCollectActive(CFG.auto_collect)
     if isDFOddClearAlreadyDone(doorX, doorY) then
         -- Desain DF clear sudah terbentuk (seperti Gambar 2): tidak perlu buang waktu clear sisa Rock di platform, langsung lanjut Plant/Harvest & Place DF!
         addLog("Desain DF sudah terbentuk! Skip clear sisa Rock & langsung lanjut place DF...")
@@ -6568,7 +6681,7 @@ function _IO.isDFWorldCompleted(doorX, doorY)
     if not doorX or not doorY then return false end
 
     -- 1. Validasi Kunci / Security (jika ignore_lock = false)
-    if not CFG.ignore_lock then
+    if not _IO.isIgnoreLockEffective() then
         local sec = inspectWorldSecurityState(doorX, doorY)
         if CFG.use_wl and not sec.has_wl then return false end
         if CFG.use_sl and not sec.has_sl then return false end
@@ -6692,13 +6805,24 @@ local function processSingleWorld()
         return false
     end
 
-    -- 2. Cek apakah di world ini sudah terpasang WL, SL, Jammer, Door ID & Penghalang
+    -- 2. Cek apakah di world ini sudah terpasang WL, SL, Jammer, Door ID & Penghalang (serta cek owner lock!)
+    STATE.auto_ignore_lock_active = false
+    local isForeignLock, foreignOwnerId, foreignLockName = _IO.detectForeignWorldLock(doorX, doorY)
+    if isForeignLock then
+        STATE.auto_ignore_lock_active = true
+        if editToggle then pcall(editToggle, "df_ignore_lock", true) end
+        addLog(string.format("`e[Auto Ignore Lock] `wWorld %s dikunci oleh %s (Owner #%s, bukan akun ini). Ignore Lock diaktifkan otomatis!", worldName, tostring(foreignLockName), tostring(foreignOwnerId)))
+        if sendNotification then pcall(sendNotification, "Bukan owner di " .. worldName .. " -> Auto Ignore Lock ON!") end
+    elseif editToggle then
+        pcall(editToggle, "df_ignore_lock", CFG.ignore_lock == true)
+    end
+
     local secState = inspectWorldSecurityState(doorX, doorY)
     local activeDoorID = worldDoor or ""
 
     local locksAlreadyPlaced = secState.all_ready or (secState.has_wl and secState.has_sl and secState.has_jammer and (secState.has_blocker or secState.has_left_blocker))
 
-    if CFG.ignore_lock then
+    if _IO.isIgnoreLockEffective() then
         setStatus("Ignore Lock DF", "Ignore Lock AKTIF di " .. worldName .. "! Langsung lanjut DF...")
         addLog("`2[Ignore Lock] `wWorld " .. worldName .. " mode Ignore Lock aktif (Bukan Owner). Langsung melanjutkan proses DF tanpa lock/storage!")
         activeDoorID = worldDoor or ""
@@ -6783,6 +6907,8 @@ local function processSingleWorld()
 
     STATE.worlds_completed = STATE.worlds_completed + 1
     STATE.active_world = ""
+    STATE.auto_ignore_lock_active = false
+    if editToggle then pcall(editToggle, "df_ignore_lock", CFG.ignore_lock == true) end
     STATE.active_door = ""
     if updateWorldDisplayList then pcall(updateWorldDisplayList) end
     setStatus("World Selesai!", string.format("DF %s SELESAI! (Total: %d)", worldName, STATE.worlds_completed))
@@ -7635,6 +7761,7 @@ local function handleUIValue(vtype, name, value)
         CFG.random_length = tonumber(value) or 6
     elseif name == "df_random_num" then
         CFG.random_use_numbers = toBoolVal(value)
+        persistConfig()
     elseif name == "df_ignore_lock" then
         CFG.ignore_lock = toBoolVal(value)
         persistConfig()
@@ -7988,8 +8115,10 @@ local function handleUIValue(vtype, name, value)
         testDropCustomSaveItem()
     elseif name == "df_auto_collect" then
         CFG.auto_collect = toBoolVal(value)
+        persistConfig()
     elseif name == "df_collect_range" then
         CFG.collect_range = tonumber(value) or 3
+        persistConfig()
     elseif name == "df_auto_reconnect" then
         CFG.auto_reconnect = toBoolVal(value)
     elseif name == "df_anti_lava" then
@@ -8002,6 +8131,8 @@ local function handleUIValue(vtype, name, value)
         CFG.delay_clear_sides = math.max(0, tonumber(value) or 120)
     elseif name == "df_break_3_mode" then
         CFG.break_3_mode = toBoolVal(value)
+        setPref("break_3_mode_v2", CFG.break_3_mode)
+        persistConfig()
     elseif name == "df_break_cave" then
         CFG.break_cave_bg = toBoolVal(value)
     elseif name == "df_break_lava" then
