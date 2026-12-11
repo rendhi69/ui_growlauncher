@@ -516,7 +516,7 @@ local CFG = {
     door_label          = tostring(loadPref("door_label", "BOREN STORE") or "BOREN STORE"),
 
     use_blocker_door    = loadPref("use_blocker_door", true),
-    blocker_door_itemid = tonumber(loadPref("blocker_door_itemid", 2810)) or 2810,
+    blocker_door_itemid = tonumber(loadPref("blocker_door_itemid", 224)) or 224,
     delay_tele_door     = tonumber(loadPref("delay_tele_door", 1500)) or 1500,
 
     -- Seed Saving Options
@@ -561,6 +561,13 @@ local CFG = {
     delay_warp          = tonumber(loadPref("delay_warp", 4500)) or 4500,
     delay_clear_sides   = tonumber(loadPref("delay_clear_sides", 120)) or 120,
 }
+
+-- Migrasi sekali: default lama Air Vent (2810) -> House Entrance (224)
+if not loadPref("layout_v2", false) then
+    if CFG.blocker_door_itemid == 2810 then CFG.blocker_door_itemid = 224 end
+    setPref("blocker_door_itemid", CFG.blocker_door_itemid)
+    setPref("layout_v2", true)
+end
 
 if type(CFG.world_list) ~= "table" then
     CFG.world_list = {}
@@ -1579,33 +1586,21 @@ end
 -- ============================================================================
 
 local function isProtectedEnclosure(tx, ty, doorX, doorY)
-    if CFG.use_id_door and tx == 0 and ty == 0 then
-        return true
-    end
     if not doorX or not doorY then return false end
-    -- Standar Murni Auto Dirt Farm:
-    -- White Door (dx, dy) & Bedrock bawah White Door (dx, dy+1)
-    -- Small Lock di atas White Door (dx, dy-1)
-    -- Signal Jammer di kiri SL (dx-1, dy-1)
-    -- Penghalang Kiri di kiri White Door (dx-1, dy)
-    -- World Lock di kanan White Door (dx+1, dy)
-    -- Toleransi kompatibilitas: (dx-2, dy)
-    if (tx == doorX and ty == doorY)
-        or (tx == doorX and ty == doorY + 1)
-        or (tx == doorX and ty == doorY - 1)
-        or (tx == doorX - 1 and ty == doorY)
-        or (tx == doorX - 1 and ty == doorY - 1)
-        or (tx == doorX + 1 and ty == doorY)
-        or (tx == doorX - 2 and ty == doorY) then
-        return true
-    end
+    -- Layout (M = Main Door):
+    --   D  S  J     D = Door ID, S = Small Lock, J = Jammer
+    --   H  M  H     H = House Entrance
+    --   W  B  .     W = World Lock, B = Bedrock
+    local dx, dy = tx - doorX, ty - doorY
+    if dx >= -1 and dx <= 1 and dy >= -1 and dy <= 0 then return true end
+    if dx == 0 and dy == 1 then return true end
+    if dx == -1 and dy == 1 then return true end
+    -- Kompatibilitas layout lama
+    if dx == -2 and dy == 0 then return true end
     return false
 end
 
 local function isInSecurityMoat(tx, ty, doorX, doorY)
-    if CFG.use_id_door and tx == 0 and ty == 0 then
-        return true
-    end
     if not doorX or not doorY then return false end
     if (tx >= doorX - 2 and tx <= doorX + 2) and (ty >= doorY - 2 and ty <= doorY + 2) then
         return true
@@ -1615,10 +1610,6 @@ end
 
 local function isTileSafeToStand(tx, ty)
     if tx < 0 or tx > 99 or ty < 0 or ty > 53 then
-        return false
-    end
-    -- Jangan pernah berdiri tepat di atas Door ID (0,0) agar tidak nyangkut / memicu warp portal
-    if CFG.use_id_door and tx == 0 and ty == 0 then
         return false
     end
     local ok, t = pcall(getTile, tx, ty)
@@ -1670,9 +1661,6 @@ end
 local function moveSafeTo(tx, ty)
     tx = math.max(0, math.min(99, tx))
     ty = math.max(0, math.min(53, ty))
-    if CFG.use_id_door and tx == 0 and ty == 0 then
-        tx = 1
-    end
     local px, py = getPlayerTilePos()
     if px == tx and py == ty then
         return true
@@ -3695,7 +3683,7 @@ local function inspectWorldSecurityState(doorX, doorY)
     -- 1. Check World Lock:
     -- Standar Asli Dirt Farm: (doorX + 1, doorY) [kanan White Door]
     -- Fallback toleransi: (doorX - 2, doorY)
-    for _, offset in ipairs({ { 1, 0 }, { -2, 0 } }) do
+    for _, offset in ipairs({ { -1, 1 }, { 1, 0 }, { -2, 0 } }) do
         local checkX = doorX + offset[1]
         local checkY = doorY + offset[2]
         if checkX >= 0 and checkX <= 99 and checkY >= 0 and checkY <= 59 then
@@ -3729,7 +3717,7 @@ local function inspectWorldSecurityState(doorX, doorY)
 
     -- 2. Check Signal Jammer:
     -- Standar Asli Dirt Farm: (doorX - 1, doorY - 1) [kiri-atas White Door]
-    for _, offset in ipairs({ { -1, -1 }, { -1, 0 } }) do
+    for _, offset in ipairs({ { 1, -1 }, { -1, -1 }, { -1, 0 } }) do
         local checkX = doorX + offset[1]
         local checkY = doorY + offset[2]
         if checkX >= 0 and checkX <= 99 and checkY >= 0 and checkY <= 59 then
@@ -3745,7 +3733,7 @@ local function inspectWorldSecurityState(doorX, doorY)
 
     -- 3. Check Small Lock:
     -- Standar Asli Dirt Farm: (doorX, doorY - 1) [tepat di atas White Door]
-    for _, offset in ipairs({ { 0, -1 }, { -1, -1 } }) do
+    for _, offset in ipairs({ { 0, -1 } }) do
         local checkX = doorX + offset[1]
         local checkY = doorY + offset[2]
         if checkX >= 0 and checkX <= 99 and checkY >= 0 and checkY <= 59 then
@@ -3759,38 +3747,38 @@ local function inspectWorldSecurityState(doorX, doorY)
         end
     end
 
-    -- 4. Check Penghalang (Blocker):
-    -- Standar Asli Dirt Farm: (doorX - 1, doorY) [kiri White Door]
-    for _, offset in ipairs({ { -1, 0 }, { 0, -1 } }) do
-        local checkX = doorX + offset[1]
-        local checkY = doorY + offset[2]
-        if checkX >= 0 and checkX <= 99 and checkY >= 0 and checkY <= 59 then
-            local ok, t = pcall(getTile, checkX, checkY)
-            if ok and t and (t.fg == CFG.blocker_door_itemid or (KNOWN_BLOCKER_IDS and KNOWN_BLOCKER_IDS[t.fg]) or isDoorOrEntranceItem(t.fg)) then
-                info.has_blocker = true
-                info.has_left_blocker = true
-                info.blocker_x = checkX
-                info.blocker_y = checkY
-                break
-            end
-        end
+    -- Layout lama: lock berada tepat di kanan Main Door. World seperti ini tidak diubah.
+    do
+        local ok, t = pcall(getTile, doorX + 1, doorY)
+        info.legacy = (ok and t and (t.fg == ITEM.WORLD_LOCK or OTHER_LOCKS[t.fg])) and true or false
     end
 
-    -- 5. Check Door ID di (0, 0):
-    do
-        local ok, t = pcall(getTile, 0, 0)
-        if ok and t and (t.fg == CFG.id_door_itemid or (KNOWN_ID_DOOR_IDS and KNOWN_ID_DOOR_IDS[t.fg]) or isDoorOrEntranceItem(t.fg)) then
+    -- 4. Check House Entrance di kiri & kanan Main Door
+    local function isBlockerAt(x, y)
+        if x < 0 or x > 99 then return false end
+        local ok, t = pcall(getTile, x, y)
+        return (ok and t and (t.fg == CFG.blocker_door_itemid or KNOWN_BLOCKER_IDS[t.fg])) and true or false
+    end
+    info.has_left_blocker  = isBlockerAt(doorX - 1, doorY)
+    info.has_right_blocker = isBlockerAt(doorX + 1, doorY)
+    info.has_blocker = info.legacy or (info.has_left_blocker and info.has_right_blocker)
+
+    -- 5. Check Door ID di kiri-atas Main Door
+    if doorX >= 1 and doorY >= 1 then
+        local ok, t = pcall(getTile, doorX - 1, doorY - 1)
+        if ok and t and (t.fg == CFG.id_door_itemid or KNOWN_ID_DOOR_IDS[t.fg]) then
             info.has_id_door = true
         end
     end
+    if info.legacy then info.has_id_door = true end
 
     local wlOk  = (not CFG.use_wl) or info.has_wl
     local slOk  = (not CFG.use_sl) or info.has_sl
     local jamOk = (not CFG.use_jammer) or info.has_jammer
     local idOk  = (not CFG.use_id_door) or info.has_id_door
-    local blkOk = (not CFG.use_blocker_door) or info.has_blocker or info.has_left_blocker
+    local blkOk = (not CFG.use_blocker_door) or info.has_blocker
 
-    info.all_ready = (wlOk and slOk and jamOk and idOk and blkOk)
+    info.all_ready = info.legacy or (wlOk and slOk and jamOk and idOk and blkOk)
     return info
 end
 
@@ -4261,7 +4249,7 @@ local function ensureToolsFromStorage(existingSec, returnWorld, returnDoor)
     if CFG.use_id_door and not (existingSec and existingSec.has_id_door) then
         local did = tonumber(CFG.id_door_itemid) or 0
         if did <= 0 or getInvCount(did) <= 0 then
-            for _, altID in ipairs({ ITEM.DOOR, 30, 544, 224, 2810 }) do
+            for _, altID in ipairs({ ITEM.DOOR, 30, 544 }) do
                 if altID ~= did and getInvCount(altID) > 0 then
                     addLog(string.format("`2[Auto-Pilih Door ID] `wMenemukan %s (#%d) di tas, dijadikan Door ID!", resolveItemName(altID), altID))
                     CFG.id_door_itemid = altID
@@ -4277,21 +4265,7 @@ local function ensureToolsFromStorage(existingSec, returnWorld, returnDoor)
         end
     end
 
-    if CFG.use_blocker_door and not (existingSec and existingSec.has_left_blocker) then
-        local bid = tonumber(CFG.blocker_door_itemid) or 0
-        if bid <= 0 or getInvCount(bid) <= 0 then
-            for _, altID in ipairs({ ITEM.AIR_VENT, ITEM.DOOR, 30, 60, 224, 858, 544 }) do
-                if altID ~= bid and getInvCount(altID) > 0 then
-                    addLog(string.format("`2[Auto-Pilih Blocker] `wMenemukan %s (#%d) di tas, dijadikan Penghalang!", resolveItemName(altID), altID))
-                    CFG.blocker_door_itemid = altID
-                    bid = altID
-                    persistConfig()
-                    break
-                end
-            end
-        end
-        if bid <= 0 then CFG.blocker_door_itemid = ITEM.WOODEN_DOOR end
-    end
+    if (tonumber(CFG.blocker_door_itemid) or 0) <= 0 then CFG.blocker_door_itemid = ITEM.HOUSE_ENTRANCE end
 
     local needed = {}
     local neededOrder = {}
@@ -4320,8 +4294,11 @@ local function ensureToolsFromStorage(existingSec, returnWorld, returnDoor)
     if CFG.use_id_door and not (existingSec and existingSec.has_id_door) then
         addNeed(CFG.id_door_itemid, 1, "Door ID")
     end
-    if CFG.use_blocker_door and not (existingSec and existingSec.has_left_blocker) then
-        addNeed(CFG.blocker_door_itemid, 1, "Penghalang Kiri")
+    if CFG.use_blocker_door and not (existingSec and existingSec.has_blocker) then
+        local n = 2
+        if existingSec and existingSec.has_left_blocker then n = n - 1 end
+        if existingSec and existingSec.has_right_blocker then n = n - 1 end
+        addNeed(CFG.blocker_door_itemid, n, "House Entrance")
     end
     if CFG.use_platform and (CFG.plat_left or CFG.plat_right) then
         local platID = (CFG.platform_itemid and CFG.platform_itemid > 0) and CFG.platform_itemid or ITEM.WOOD_PLATFORM
@@ -4498,12 +4475,11 @@ local function ensureToolsFromStorage(existingSec, returnWorld, returnDoor)
                 if getInvCount(needID) < reqAmt then
                     local foundObjs = findWorldObjectsByItemID(needID)
                     -- Jika Door/Blocker spesifik tidak ada di lantai storage, cari pintu alternatif di lantai storage!
-                    if #foundObjs == 0 and (needID == CFG.blocker_door_itemid or needID == CFG.id_door_itemid) then
-                        for _, altID in ipairs({ ITEM.AIR_VENT, ITEM.DOOR, 30, 60, 224, 858, 544 }) do
+                    if #foundObjs == 0 and needID == CFG.id_door_itemid and needID ~= CFG.blocker_door_itemid then
+                        for _, altID in ipairs({ ITEM.DOOR, 30, 544 }) do
                             local altObjs = findWorldObjectsByItemID(altID)
                             if #altObjs > 0 then
                                 foundObjs = altObjs
-                                if needID == CFG.blocker_door_itemid then CFG.blocker_door_itemid = altID end
                                 if needID == CFG.id_door_itemid then CFG.id_door_itemid = altID end
                                 persistConfig()
                                 break
@@ -5071,27 +5047,34 @@ end
 -- 9. DIRT FARM CONSTRUCTION STAGES (GAMBAR 2 + VALIDATION + AUTO-RESUME)
 -- ============================================================================
 
-local function checkAndConfigureDoorID()
+local function checkAndConfigureDoorID(doorX, doorY)
     local targetID = tostring(CFG.door_id or "DF"):gsub("%s+", "")
     local targetLabel = tostring(CFG.door_label or targetID)
     if targetID == "" then return "" end
+    if not doorX or not doorY or doorX < 1 or doorY < 1 then return "" end
+    local dX, dY = doorX - 1, doorY - 1
+    local standX = math.max(0, doorX - 2)
 
     local teleWait = math.max(300, tonumber(CFG.delay_tele_door) or 1500)
-    setStatus("Jeda Tele Door (0,0)", string.format("Jeda %d ms sebelum cek Door ID di (0,0)...", teleWait))
+    setStatus("Jeda Door ID", string.format("Jeda %d ms sebelum cek Door ID di (%d, %d)...", teleWait, dX, dY))
     safeSleep(teleWait)
     if CFG.use_modfly and editToggle then pcall(editToggle, "ModFly", true) end
     safeSleep(150)
-    moveSafeTo(1, 0)
+    moveSafeTo(standX, dY)
 
-    local ok0, t0 = pcall(getTile, 0, 0)
-    local needPlace = (not ok0) or (not t0) or (t0.fg == 0) or (t0.fg ~= CFG.id_door_itemid and not isDoorOrEntranceItem(t0.fg))
+    local ok0, t0 = pcall(getTile, dX, dY)
+    if ok0 and t0 and (t0.fg == ITEM.JAMMER or t0.fg == ITEM.WORLD_LOCK or OTHER_LOCKS[t0.fg]) then
+        addLog(string.format("`4[Door ID] `wSlot (%d, %d) berisi lock/jammer, tidak diubah.", dX, dY))
+        return ""
+    end
+    local needPlace = (not ok0) or (not t0) or (t0.fg ~= CFG.id_door_itemid and not KNOWN_ID_DOOR_IDS[t0.fg])
 
     if needPlace then
-        setStatus("Pasang Door ID (0,0)", "Menaruh Door di (0, 0)")
-        breakTileCompletely(0, 0, true, false, 1)
-        placeAndValidateSecurityTile(0, 0, CFG.id_door_itemid, "Door ID (0,0)", 1, 0)
+        setStatus("Pasang Door ID", string.format("Menaruh Door di (%d, %d)", dX, dY))
+        breakTileCompletely(dX, dY, true, false, -1)
+        if not placeAndValidateSecurityTile(dX, dY, CFG.id_door_itemid, "Door ID", standX, dY) then return "" end
         safeSleep(300)
-        validateAndEditDoorTile(0, 0, targetID, targetLabel, 1, 0)
+        validateAndEditDoorTile(dX, dY, targetID, targetLabel, standX, dY)
         return targetID
     end
 
@@ -5103,10 +5086,10 @@ local function checkAndConfigureDoorID()
     end
 
     if idAlreadyMatching then
-        addLog(string.format("`2[Door ID Validasi] `wDoor ID di (0,0) sudah terpasang & sesuai (ID='%s').", targetID))
+        addLog(string.format("`2[Door ID Validasi] `wDoor ID sudah terpasang & sesuai (ID='%s').", targetID))
     else
-        addLog(string.format("`e[Door ID Update] `oDoor ID di (0,0) belum sesuai. Mengatur ulang ke '%s'...", targetID))
-        validateAndEditDoorTile(0, 0, targetID, targetLabel, 1, 0)
+        addLog(string.format("`e[Door ID Update] `oDoor ID belum sesuai. Mengatur ulang ke '%s'...", targetID))
+        validateAndEditDoorTile(dX, dY, targetID, targetLabel, standX, dY)
     end
 
     return targetID
@@ -5121,7 +5104,16 @@ local function setupWorldLocks(doorX, doorY, existingSec)
     end
     local sec = existingSec or inspectWorldSecurityState(doorX, doorY)
     
-    local locksAlreadyPlaced = sec.all_ready or (sec.has_wl and sec.has_sl and sec.has_jammer and (sec.has_blocker or sec.has_left_blocker))
+    if sec.legacy then
+        addLog("`e[Layout Lama] `wLock ada di kanan Main Door. World ini dibiarkan apa adanya.")
+        return ""
+    end
+    if doorX < 1 or doorX > 98 or doorY < 2 then
+        addLog("`4[Layout] `wMain Door terlalu mepet tepi world, layout tidak muat. Setup lock dilewati.")
+        return ""
+    end
+
+    local locksAlreadyPlaced = sec.all_ready or (sec.has_wl and sec.has_sl and sec.has_jammer and sec.has_blocker)
     if locksAlreadyPlaced then
         addLog("`2[Lock Validasi] `wKunci world DF sudah terpasang lengkap (WL, Jammer, SL, Penghalang ada). Melewati pembuatan ulang.")
         if sendNotification then pcall(sendNotification, "Lock & Jammer sudah ada! Lanjut DF...") end
@@ -5137,16 +5129,16 @@ local function setupWorldLocks(doorX, doorY, existingSec)
 
         -- 2. Pastikan WL public
         if CFG.use_wl and sec.has_wl and CFG.wl_public then
-            local wlX = sec.wl_x or (doorX + 1)
-            local wlY = sec.wl_y or doorY
-            validateAndEditWorldLock(wlX, wlY, true, doorX + 2, doorY)
+            local wlX = sec.wl_x or (doorX - 1)
+            local wlY = sec.wl_y or (doorY + 1)
+            validateAndEditWorldLock(wlX, wlY, true, math.max(0, wlX - 1), wlY)
             safeSleep(200)
         end
 
-        -- 3. Cek Door ID di (0, 0)
+        -- 3. Cek Door ID (kiri-atas)
         local activeDoorID = ""
         if CFG.use_id_door then
-            activeDoorID = checkAndConfigureDoorID()
+            activeDoorID = checkAndConfigureDoorID(doorX, doorY)
         end
 
         return activeDoorID
@@ -5160,9 +5152,11 @@ local function setupWorldLocks(doorX, doorY, existingSec)
         if tx == doorX and ty == doorY then return true end
         if tx == doorX and ty == doorY + 1 then return true end
         if sec.has_sl and tx == doorX and ty == doorY - 1 then return true end
-        if sec.has_wl and tx == doorX + 1 and ty == doorY then return true end
-        if sec.has_jammer and tx == doorX - 1 and ty == doorY - 1 then return true end
-        if (sec.has_blocker or sec.has_left_blocker) and tx == doorX - 1 and ty == doorY then return true end
+        if sec.has_wl and tx == sec.wl_x and ty == sec.wl_y then return true end
+        if sec.has_jammer and tx == doorX + 1 and ty == doorY - 1 then return true end
+        if sec.has_id_door and tx == doorX - 1 and ty == doorY - 1 then return true end
+        if sec.has_left_blocker and tx == doorX - 1 and ty == doorY then return true end
+        if sec.has_right_blocker and tx == doorX + 1 and ty == doorY then return true end
         return false
     end
 
@@ -5170,10 +5164,8 @@ local function setupWorldLocks(doorX, doorY, existingSec)
     for my = doorY - 2, doorY + 2 do
         for mx = doorX - 2, doorX + 2 do
             local isOuterRing = (math.abs(mx - doorX) == 2 or math.abs(my - doorY) == 2)
-            local isLeftBedrock = (mx == doorX - 1 and my == doorY + 1)
-            local isRightAboveWL = (mx == doorX + 1 and my == doorY - 1)
-            local isRightBelowWL = (mx == doorX + 1 and my == doorY + 1)
-            if (isOuterRing or isLeftBedrock or isRightAboveWL or isRightBelowWL) and mx >= 0 and mx <= 99 and my >= 0 and my <= 59 then
+            local isRightBelow = (mx == doorX + 1 and my == doorY + 1)
+            if (isOuterRing or isRightBelow) and mx >= 0 and mx <= 99 and my >= 0 and my <= 59 then
                 if not isKeptSecurityTile(mx, my) then
                     local prefDir = (mx <= doorX) and -1 or 1
                     breakTileCompletely(mx, my, true, true, prefDir)
@@ -5182,66 +5174,70 @@ local function setupWorldLocks(doorX, doorY, existingSec)
         end
     end
 
-    -- 0B. Bersihkan slot cluster Dirt Farm yang BELUM terisi item yang sesuai:
-    -- Penghalang Kiri di (doorX - 1, doorY)
-    if CFG.use_blocker_door and not (sec.has_blocker or sec.has_left_blocker) and doorX - 1 >= 0 then
+    -- 0B. Bersihkan slot cluster yang belum terisi item yang sesuai
+    if CFG.use_blocker_door and not sec.has_left_blocker then
         breakTileCompletely(doorX - 1, doorY, true, true, -1)
     end
-    -- Signal Jammer di (doorX - 1, doorY - 1)
-    if not sec.has_jammer and doorX - 1 >= 0 and doorY - 1 >= 0 then
-        breakTileCompletely(doorX - 1, doorY - 1, true, true, -1)
-    end
-    -- World Lock di (doorX + 1, doorY)
-    if not sec.has_wl and doorX + 1 <= 99 then
+    if CFG.use_blocker_door and not sec.has_right_blocker then
         breakTileCompletely(doorX + 1, doorY, true, true, 1)
     end
-    -- Small Lock di (doorX, doorY - 1)
-    if not sec.has_sl and doorY - 1 >= 0 then
+    if CFG.use_jammer and not sec.has_jammer then
+        breakTileCompletely(doorX + 1, doorY - 1, true, true, 1)
+    end
+    if CFG.use_wl and not sec.has_wl then
+        breakTileCompletely(doorX - 1, doorY + 1, true, true, -1)
+    end
+    if not sec.has_sl then
         breakTileCompletely(doorX, doorY - 1, true, true, 1)
     end
-    -- Slot di atas SL: (doorX, doorY - 2) dikosongkan agar SL apply bersih
-    if doorY - 2 >= 0 then
-        breakTileCompletely(doorX, doorY - 2, true, true, 1)
-    end
+    breakTileCompletely(doorX, doorY - 2, true, true, 1)
 
-    -- ==================== FORMULA RESMI AUTO DIRT FARM ====================
-    -- 1. Pasang & Validasi Penghalang Kiri di (doorX - 1, doorY)
-    if CFG.use_blocker_door and doorX - 1 >= 0 then
-        if not (sec.has_blocker or sec.has_left_blocker) then
-            setStatus("Pasang Penghalang Kiri", string.format("Menaruh %s di kiri White Door (%d, %d)", resolveItemName(CFG.blocker_door_itemid), doorX - 1, doorY))
-            placeAndValidateSecurityTile(doorX - 1, doorY, CFG.blocker_door_itemid, "Penghalang Kiri", doorX - 2, doorY)
+    -- 1. House Entrance kiri & kanan
+    if CFG.use_blocker_door then
+        if not sec.has_left_blocker then
+            setStatus("Pasang Entrance Kiri", string.format("(%d, %d)", doorX - 1, doorY))
+            placeAndValidateSecurityTile(doorX - 1, doorY, CFG.blocker_door_itemid, "Entrance Kiri", math.max(0, doorX - 2), doorY)
+            safeSleep(200)
+        end
+        if not sec.has_right_blocker then
+            setStatus("Pasang Entrance Kanan", string.format("(%d, %d)", doorX + 1, doorY))
+            placeAndValidateSecurityTile(doorX + 1, doorY, CFG.blocker_door_itemid, "Entrance Kanan", math.min(99, doorX + 2), doorY)
             safeSleep(200)
         end
     end
 
-    -- 2. Pasang & Validasi Signal Jammer di (doorX - 1, doorY - 1) + punch 1x agar aktif
-    if CFG.use_jammer and doorX - 1 >= 0 and doorY - 1 >= 0 then
-        if not sec.has_jammer then
-            setStatus("Pasang Jammer", string.format("Menaruh Signal Jammer di (%d, %d)", doorX - 1, doorY - 1))
-            local jamPlaced = placeAndValidateSecurityTile(doorX - 1, doorY - 1, ITEM.JAMMER, "Signal Jammer", doorX - 1, math.max(0, doorY - 2))
-            if jamPlaced then
-                safeSleep(300)
-                sendRawAction(doorX - 1, doorY - 1, ITEM.PUNCH)
-                safeSleep(350)
-                addLog(string.format("`2[Jammer OK] `wSignal Jammer aktif di (%d, %d)", doorX - 1, doorY - 1))
-            end
+    -- 2. Signal Jammer di kanan-atas + punch 1x agar aktif
+    if CFG.use_jammer and not sec.has_jammer then
+        setStatus("Pasang Jammer", string.format("(%d, %d)", doorX + 1, doorY - 1))
+        if placeAndValidateSecurityTile(doorX + 1, doorY - 1, ITEM.JAMMER, "Signal Jammer", math.min(99, doorX + 2), doorY - 1) then
+            safeSleep(300)
+            sendRawAction(doorX + 1, doorY - 1, ITEM.PUNCH)
+            safeSleep(350)
+        end
+    end
+
+    -- 3. World Lock di bawah Entrance kiri
+    if CFG.use_wl then
+        local wlX, wlY = doorX - 1, doorY + 1
+        local standX = math.max(0, doorX - 2)
+        if sec.has_wl then
+            wlX, wlY = sec.wl_x, sec.wl_y
         else
-            addLog("Signal Jammer sudah terpasang di world ini.")
-        end
-    end
-
-    -- 3. Pasang & Validasi World Lock di (doorX + 1, doorY) [kanan White Door] + Set Public
-    if CFG.use_wl and doorX + 1 <= 99 then
-        if not sec.has_wl then
-            setStatus("Pasang WL", string.format("Menaruh & Set Public WL di (%d, %d)", doorX + 1, doorY))
-            placeAndValidateSecurityTile(doorX + 1, doorY, ITEM.WORLD_LOCK, "World Lock (WL)", doorX + 2, doorY)
+            setStatus("Pasang WL", string.format("(%d, %d)", wlX, wlY))
+            placeAndValidateSecurityTile(wlX, wlY, ITEM.WORLD_LOCK, "World Lock (WL)", standX, wlY)
             safeSleep(200)
         end
-        validateAndEditWorldLock(doorX + 1, doorY, CFG.wl_public, doorX + 2, doorY)
+        validateAndEditWorldLock(wlX, wlY, CFG.wl_public, standX, wlY)
         safeSleep(200)
     end
 
-    -- 4. Pasang & Apply Small Lock (Private) di atas White Door (doorX, doorY - 1)
+    -- 4. Pasang Door ID di kiri-atas
+    local activeDoorID = ""
+    if CFG.use_id_door then
+        activeDoorID = checkAndConfigureDoorID(doorX, doorY)
+    end
+
+    -- 5. Pasang & Apply Small Lock (Private) di atas White Door (doorX, doorY - 1)
     if CFG.use_sl and doorY - 1 >= 0 then
         if doorY - 2 >= 0 then
             breakTileCompletely(doorX, doorY - 2, true, true, 1)
@@ -5254,12 +5250,6 @@ local function setupWorldLocks(doorX, doorY, existingSec)
         setStatus("Apply Small Lock", "Set Private + Ignore Empty Air + Re-apply Lock")
         validateAndApplySmallLock(doorX, doorY - 1, CFG.sl_ignore_air, CFG.sl_public, doorX, math.max(0, doorY - 2))
         safeSleep(200)
-    end
-
-    -- 5. Pasang Door ID di (0, 0)
-    local activeDoorID = ""
-    if CFG.use_id_door then
-        activeDoorID = checkAndConfigureDoorID()
     end
 
     return activeDoorID
@@ -6696,7 +6686,7 @@ local function processSingleWorld()
     local secState = inspectWorldSecurityState(doorX, doorY)
     local activeDoorID = worldDoor or ""
 
-    local locksAlreadyPlaced = secState.all_ready or (secState.has_wl and secState.has_sl and secState.has_jammer and (secState.has_blocker or secState.has_left_blocker))
+    local locksAlreadyPlaced = secState.all_ready or (secState.has_wl and secState.has_sl and secState.has_jammer and secState.has_blocker)
 
     if CFG.ignore_lock then
         setStatus("Ignore Lock DF", "Ignore Lock AKTIF di " .. worldName .. "! Langsung lanjut DF...")
@@ -6708,8 +6698,8 @@ local function processSingleWorld()
         if CFG.use_id_door and activeDoorID == "" then
             activeDoorID = CFG.door_id
         end
-        if CFG.use_id_door and not secState.has_id_door then
-            activeDoorID = checkAndConfigureDoorID()
+        if CFG.use_id_door and not secState.has_id_door and not secState.legacy then
+            activeDoorID = checkAndConfigureDoorID(doorX, doorY)
         end
     else
         -- Ambil alat yang kurang saja dari Storage Alat, lalu WAJIB kembali ke world DF target
