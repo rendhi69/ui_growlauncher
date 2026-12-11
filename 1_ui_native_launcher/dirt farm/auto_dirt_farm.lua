@@ -536,7 +536,7 @@ local CFG = {
     use_modfly          = loadPref("use_modfly", true),
     auto_reconnect      = loadPref("auto_reconnect", true),
     clear_sides         = loadPref("clear_sides", true),
-    break_3_mode        = (loadPref("break_3_mode_v2", true) ~= false),
+    break_3_mode        = loadPref("break_3_mode", true),
     break_cave_bg       = loadPref("break_cave_bg", true),
     break_lava          = loadPref("break_lava", true),
     break_rock          = loadPref("break_rock", false),
@@ -585,8 +585,6 @@ local STATE = {
     runtime_hooks_installed = false,
     saving_storage          = false,
     anti_take_active        = false,
-    auto_ignore_lock_active = false,
-    ignore_ui_sync          = false,
     df_dropped_spots        = {},
     error_logs              = {},
     error_count             = 0,
@@ -1537,12 +1535,8 @@ local function isOnMainDoor()
 end
 
 local function setAutoCollectActive(enabled)
-    local en = (enabled == true)
-    if en then
-        STATE.anti_take_active = false
-    end
     if not editToggle then return end
-    if en then
+    if enabled then
         pcall(editToggle, "Anti Collect", false)
         pcall(editToggle, "Anti-Collect", false)
         pcall(editToggle, "Auto Collect", true)
@@ -1852,58 +1846,53 @@ end
 
 local function collectNearbyFloating(centerX, centerY, customRadius, quickMode, forceCollect)
     if ((not CFG.auto_collect) and (not forceCollect)) or STATE.saving_storage then return 0 end
-    if STATE.anti_take_active then
-        STATE.anti_take_active = false
-    end
+    local objs = getWorldObjectsSafe()
+    if not objs then return 0 end
 
     local px, py = getPlayerTilePos()
     local refX = centerX or px
     local refY = centerY or py
     if not refX or not refY then return 0 end
 
-    -- Selalu hormati penuh CFG.collect_range (jangan dipangkas saat quickMode)
+    -- Selalu hormati penuh CFG.collect_range (jangan dipangkas ke 2 tile saat quickMode)
     local radius = customRadius or CFG.collect_range or 3
-    local targets = {}
-
-    forEachWorldObject(function(itemid, uid, amt, oxPx, oyPx)
-        if not STATE.running then return end
-        local ox = math.floor((oxPx + 10) / 32)
-        local oy = math.floor((oyPx + 10) / 32)
-        local dist = math.max(math.abs(ox - refX), math.abs(oy - refY))
-        local spotKey = tostring(ox) .. "," .. tostring(oy)
-        -- Ambil semua drop termasuk Lava Block (ITEM.LAVA) selama spot bukan hasil drop kita sendiri
-        if dist <= radius and (not STATE.df_dropped_spots[spotKey]) then
-            if getInvCount(itemid) < 200 then
-                table.insert(targets, { id = uid, itemid = itemid, ox = ox, oy = oy, px = oxPx, py = oyPx })
-            end
-        end
-    end)
-
     local collected = 0
-    for _, obj in ipairs(targets) do
+
+    for _, obj in pairs(objs) do
         if not STATE.running then break end
-        if getInvCount(obj.itemid) < 200 then
-            local curPx, curPy = getPlayerTilePos()
-            local pDist = (curPx and curPy) and math.max(math.abs(obj.ox - curPx), math.abs(obj.oy - curPy)) or 99
-            -- Server Growtopia menolak pickup diagonal jarak >= 2 tile; hampiri dulu agar item (termasuk Lava & Seed) pasti terambil!
-            local needWalk = (pDist >= 2)
-            if needWalk then
-                if isTileSafeToStand(obj.ox, obj.oy) then
-                    moveSafeTo(obj.ox, obj.oy)
-                else
-                    moveAdjacentSafe(obj.ox, obj.oy)
+        if obj and obj.pos and obj.id then
+            local ox = math.floor((obj.pos.x + 10) / 32)
+            local oy = math.floor((obj.pos.y + 10) / 32)
+            local itemid = obj.itemid or 0
+            local dist = math.max(math.abs(ox - refX), math.abs(oy - refY))
+
+            local spotKey = tostring(ox) .. "," .. tostring(oy)
+            -- Lava block (ITEM.LAVA) hanya boleh diambil jika save_lava_block diaktifkan oleh user
+            local isLavaBlock = (itemid == ITEM.LAVA)
+            local lavaBlockAllowed = isLavaBlock and CFG.save_lava_block
+            if dist <= radius and (not isLavaBlock or lavaBlockAllowed) and (not STATE.df_dropped_spots[spotKey]) then
+                local curAmt = getInvCount(itemid)
+                if curAmt < 200 then
+                    local curPx, curPy = getPlayerTilePos()
+                    local pDist = (curPx and curPy) and math.max(math.abs(ox - curPx), math.abs(oy - curPy)) or 99
+                    -- Server Growtopia menolak pickup bila terlalu jauh (> 1 tile bila tidak quick, atau > 2 tile saat quick); hampiri dulu agar item di dalam area collect_range benar-benar terambil!
+                    local needWalk = (not quickMode and pDist > 1) or (pDist > 2)
+                    if needWalk and isTileSafeToStand(ox, oy) then
+                        moveSafeTo(ox, oy)
+                    end
+                    -- Sesuai docs structs/game-objects.md: paket type 11 mengirim koord objek (obj.pos.x, obj.pos.y)
+                    pcall(sendPacketRaw, false, {
+                        type  = 11,
+                        value = obj.id,
+                        x     = obj.pos.x,
+                        y     = obj.pos.y,
+                    })
+                    if not quickMode then
+                        safeSleep(20)
+                    end
+                    collected = collected + 1
                 end
             end
-            pcall(sendPacketRaw, false, {
-                type  = 11,
-                value = obj.id,
-                x     = obj.px,
-                y     = obj.py,
-            })
-            if not quickMode then
-                safeSleep(20)
-            end
-            collected = collected + 1
         end
     end
     return collected
@@ -3682,62 +3671,6 @@ end
 -- ============================================================================
 
 -- Inspect whether the current world ALREADY has WL, SL, Jammer, Door ID, and Blocker Doors installed
-function _IO.isIgnoreLockEffective()
-    return (CFG.ignore_lock == true) or (STATE.auto_ignore_lock_active == true)
-end
-
-function _IO.detectForeignWorldLock(doorX, doorY)
-    local me = nil
-    pcall(function() if getLocal then me = getLocal() end end)
-    local myUserID = tonumber(me and (me.userID or me.userId)) or 0
-    if myUserID <= 0 then return false, 0, "" end
-
-    local tiles = nil
-    local okT, resTiles = pcall(function() return getTiles and getTiles() end)
-    if okT and type(resTiles) == "table" then
-        tiles = resTiles
-    end
-
-    local function checkTileLock(t)
-        if not t then return false, 0, "" end
-        local fg = tonumber(t.fg) or 0
-        if fg <= 0 then return false, 0, "" end
-        if OTHER_LOCKS[fg] or isAnyLockItemID(fg) then
-            local ownerId = 0
-            pcall(function()
-                if t.extra then
-                    ownerId = tonumber(t.extra.owner or t.extra.owner_signed) or 0
-                end
-            end)
-            if ownerId > 0 and ownerId ~= myUserID then
-                return true, ownerId, resolveItemName(fg)
-            end
-        end
-        return false, 0, ""
-    end
-
-    if tiles then
-        for _, t in pairs(tiles) do
-            local isF, oid, lname = checkTileLock(t)
-            if isF then return true, oid, lname end
-        end
-    elseif doorX and doorY then
-        for dy = -4, 4 do
-            for dx = -5, 5 do
-                local cx, cy = doorX + dx, doorY + dy
-                if cx >= 0 and cx <= 99 and cy >= 0 and cy <= 59 then
-                    local ok, t = pcall(getTile, cx, cy)
-                    if ok and t then
-                        local isF, oid, lname = checkTileLock(t)
-                        if isF then return true, oid, lname end
-                    end
-                end
-            end
-        end
-    end
-    return false, 0, ""
-end
-
 local function inspectWorldSecurityState(doorX, doorY)
     local info = {
         has_wl            = false,
@@ -4323,7 +4256,7 @@ end
 
 -- Only require tools that are NOT yet placed in the current world
 local function ensureToolsFromStorage(existingSec, returnWorld, returnDoor)
-    if _IO.isIgnoreLockEffective() then return true end
+    if CFG.ignore_lock then return true end
     -- Auto-fallback Door ID & Blocker jika belum diset atau jika tas memiliki Wooden Door (12) / alternatif valid
     if CFG.use_id_door and not (existingSec and existingSec.has_id_door) then
         local did = tonumber(CFG.id_door_itemid) or 0
@@ -4650,43 +4583,13 @@ end
 -- ============================================================================
 
 function _IO.generateRandomWorldName(length, useNumbers)
-    pcall(function()
-        local tNow = tonumber(os and os.time and os.time() or 0) or 0
-        local tExtra = 0
-        if getTime then
-            local okGt, gt = pcall(getTime)
-            if okGt and tonumber(gt) then tExtra = tonumber(gt) end
-        end
-        math.randomseed(tNow + tExtra + math.random(1, 999999))
-    end)
+    pcall(function() math.randomseed(os.time() + (getTime and getTime() or 0) + math.random(1, 999999)) end)
     local len = math.max(4, math.min(12, tonumber(length) or 6))
-    local letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    local alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-    if not useNumbers then
-        local res = {}
-        for i = 1, len do
-            local idx = math.random(1, #letters)
-            res[i] = letters:sub(idx, idx)
-        end
-        return table.concat(res)
-    end
-    -- Campuran huruf + angka valid (diawali huruf agar tidak menghasilkan nama world angka murni)
+    local chars = useNumbers and "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" or "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     local res = {}
-    local fIdx = math.random(1, #letters)
-    res[1] = letters:sub(fIdx, fIdx)
-    for i = 2, len do
-        local idx = math.random(1, #alnum)
-        res[i] = alnum:sub(idx, idx)
-    end
-    -- Pastikan minimal 1 digit ikut tercampur bila mode Mix Numbers aktif
-    local hasDigit = false
-    for i = 2, len do
-        if res[i]:match("%d") then hasDigit = true; break end
-    end
-    if not hasDigit and len >= 2 then
-        local dPos = math.random(2, len)
-        local dVal = tostring(math.random(0, 9))
-        res[dPos] = dVal
+    for i = 1, len do
+        local idx = math.random(1, #chars)
+        res[i] = chars:sub(idx, idx)
     end
     return table.concat(res):upper()
 end
@@ -4722,24 +4625,14 @@ function _IO.isCurrentWorldUsableForRandom()
         end
     end
 
-    local foundForeignPlayer = nil
-    pcall(function()
-        if not (getPlayerList and getLocal) then return end
-        local okPl, players = pcall(getPlayerList)
-        local okLoc, myLocal = pcall(getLocal)
-        if not (okPl and players and okLoc and myLocal) then return end
-        local myNet = tonumber(myLocal.netID or myLocal.netId)
-        if type(players) == "table" then
-            for _, p in pairs(players) do
-                if p and tonumber(p.netID or p.netId) ~= myNet then
-                    foundForeignPlayer = tostring(p.name or "Player")
-                    break
-                end
+    local okPl, players = pcall(getPlayerList)
+    local okLoc, myLocal = pcall(getLocal)
+    if okPl and players and okLoc and myLocal then
+        for _, p in pairs(players) do
+            if p and p.netID ~= myLocal.netID then
+                return false, "Ada player lain (" .. tostring(p.name) .. ")"
             end
         end
-    end)
-    if foundForeignPlayer then
-        return false, "Ada player lain (" .. foundForeignPlayer .. ")"
     end
 
     local dx, dy = findMainDoor()
@@ -4783,7 +4676,7 @@ function _IO.quickScanCandidateWorld(candidate)
         safeSleep(250)
     end
     if not arrived then
-        return false, "Skip world (locked/inaccessible/timeout)"
+        return false, "Gagal masuk world (inaccessible/locked/timeout)"
     end
 
     -- Tunggu tile termuat (minimal warpDelay ms)
@@ -4805,17 +4698,6 @@ local function readGLString(alias, fallback)
             if ok and type(val) == "string" and val ~= "" then
                 return val
             end
-        end
-    end
-    return fallback
-end
-
-function _IO.readGLBool(alias, fallback)
-    if getValue then
-        local ok, val = pcall(getValue, 0, alias)
-        if ok and val ~= nil and type(val) ~= "table" then
-            if val == true or val == 1 or val == "true" or val == "1" then return true end
-            if val == false or val == 0 or val == "false" or val == "0" then return false end
         end
     end
     return fallback
@@ -5233,7 +5115,7 @@ end
 -- Stage A: Setup Locks, Jammer, Door ID & Blocker Doors (Standar Murni Auto Dirt Farm)
 -- VALIDASI: Jika sudah terpasang, otomatis skip pembuatan ulang & langsung lanjut proses DF!
 local function setupWorldLocks(doorX, doorY, existingSec)
-    if _IO.isIgnoreLockEffective() then
+    if CFG.ignore_lock then
         addLog("`2[Ignore Lock] `wMelewati setup lock/security, langsung mulai proses DF...")
         return ""
     end
@@ -5659,7 +5541,6 @@ local function standAndBreak3AtCol(worldName, activeDoorID, doorX, doorY, x, cen
     end
 
     if CFG.auto_collect then
-        safeSleep(45)
         collectNearbyFloating(x, centerY, CFG.collect_range, true)
     end
     checkTrashAndSeeds(worldName, activeDoorID)
@@ -5851,7 +5732,6 @@ local function clearWorldDirtFarm(worldName, activeDoorID, doorX, doorY)
         addLog("`4[Safety Guard] `wDicegah clear di Storage/world salah (" .. tostring(getWorldNameSafe()) .. " != " .. tostring(worldName) .. ").")
         return false
     end
-    setAutoCollectActive(CFG.auto_collect)
     if isDFOddClearAlreadyDone(doorX, doorY) then
         -- Desain DF clear sudah terbentuk (seperti Gambar 2): tidak perlu buang waktu clear sisa Rock di platform, langsung lanjut Plant/Harvest & Place DF!
         addLog("Desain DF sudah terbentuk! Skip clear sisa Rock & langsung lanjut place DF...")
@@ -6688,7 +6568,7 @@ function _IO.isDFWorldCompleted(doorX, doorY)
     if not doorX or not doorY then return false end
 
     -- 1. Validasi Kunci / Security (jika ignore_lock = false)
-    if not _IO.isIgnoreLockEffective() then
+    if not CFG.ignore_lock then
         local sec = inspectWorldSecurityState(doorX, doorY)
         if CFG.use_wl and not sec.has_wl then return false end
         if CFG.use_sl and not sec.has_sl then return false end
@@ -6812,30 +6692,13 @@ local function processSingleWorld()
         return false
     end
 
-    -- 2. Cek apakah di world ini sudah terpasang WL, SL, Jammer, Door ID & Penghalang (serta cek owner lock!)
-    STATE.auto_ignore_lock_active = false
-    local isForeignLock, foreignOwnerId, foreignLockName = _IO.detectForeignWorldLock(doorX, doorY)
-    if isForeignLock then
-        STATE.auto_ignore_lock_active = true
-        local prevIgnore = STATE.ignore_ui_sync
-        STATE.ignore_ui_sync = true
-        if editToggle then pcall(editToggle, "df_ignore_lock", true) end
-        STATE.ignore_ui_sync = prevIgnore
-        addLog(string.format("`e[Auto Ignore Lock] `wWorld %s dikunci oleh %s (Owner #%s, bukan akun ini). Ignore Lock diaktifkan otomatis!", worldName, tostring(foreignLockName), tostring(foreignOwnerId)))
-        if sendNotification then pcall(sendNotification, "Bukan owner di " .. worldName .. " -> Auto Ignore Lock ON!") end
-    elseif editToggle then
-        local prevIgnore = STATE.ignore_ui_sync
-        STATE.ignore_ui_sync = true
-        pcall(editToggle, "df_ignore_lock", CFG.ignore_lock == true)
-        STATE.ignore_ui_sync = prevIgnore
-    end
-
+    -- 2. Cek apakah di world ini sudah terpasang WL, SL, Jammer, Door ID & Penghalang
     local secState = inspectWorldSecurityState(doorX, doorY)
     local activeDoorID = worldDoor or ""
 
     local locksAlreadyPlaced = secState.all_ready or (secState.has_wl and secState.has_sl and secState.has_jammer and (secState.has_blocker or secState.has_left_blocker))
 
-    if _IO.isIgnoreLockEffective() then
+    if CFG.ignore_lock then
         setStatus("Ignore Lock DF", "Ignore Lock AKTIF di " .. worldName .. "! Langsung lanjut DF...")
         addLog("`2[Ignore Lock] `wWorld " .. worldName .. " mode Ignore Lock aktif (Bukan Owner). Langsung melanjutkan proses DF tanpa lock/storage!")
         activeDoorID = worldDoor or ""
@@ -6920,13 +6783,6 @@ local function processSingleWorld()
 
     STATE.worlds_completed = STATE.worlds_completed + 1
     STATE.active_world = ""
-    STATE.auto_ignore_lock_active = false
-    if editToggle then
-        local prevIgnore = STATE.ignore_ui_sync
-        STATE.ignore_ui_sync = true
-        pcall(editToggle, "df_ignore_lock", CFG.ignore_lock == true)
-        STATE.ignore_ui_sync = prevIgnore
-    end
     STATE.active_door = ""
     if updateWorldDisplayList then pcall(updateWorldDisplayList) end
     setStatus("World Selesai!", string.format("DF %s SELESAI! (Total: %d)", worldName, STATE.worlds_completed))
@@ -7082,124 +6938,10 @@ end
 
 local function initBorenStoreNativeUI()
 local UI_EDIT_STATE = {
-    wl_idx = nil, wl_world = "", wl_door = "", wl_del = false, wl_w_dirty = false, wl_d_dirty = false,
-    tl_idx = nil, tl_world = "", tl_door = "", tl_del = false, tl_w_dirty = false, tl_d_dirty = false,
-    sl_idx = nil, sl_world = "", sl_door = "", sl_del = false, sl_w_dirty = false, sl_d_dirty = false,
+    wl_idx = nil, wl_world = "", wl_door = "", wl_del = false,
+    tl_idx = nil, tl_world = "", tl_door = "", tl_del = false,
+    sl_idx = nil, sl_world = "", sl_door = "", sl_del = false,
 }
-
-local function pickEditableListItem(kind, listTbl, idx, isOn, prefix)
-    if not idx or type(listTbl) ~= "table" or not listTbl[idx] then return end
-    local idxKey = kind .. "_idx"
-    local wKey   = kind .. "_world"
-    local dKey   = kind .. "_door"
-    local delKey = kind .. "_del"
-    local wdKey  = kind .. "_w_dirty"
-    local ddKey  = kind .. "_d_dirty"
-    local prevIdx = UI_EDIT_STATE[idxKey]
-    if isOn then
-        UI_EDIT_STATE[idxKey] = idx
-        UI_EDIT_STATE[wKey]   = tostring(listTbl[idx].name or "")
-        UI_EDIT_STATE[dKey]   = tostring(listTbl[idx].door or "")
-        UI_EDIT_STATE[delKey] = false
-        UI_EDIT_STATE[wdKey]  = false
-        UI_EDIT_STATE[ddKey]  = false
-        local prevIgnore = STATE.ignore_ui_sync
-        STATE.ignore_ui_sync = true
-        if editToggle then
-            if prevIdx and prevIdx ~= idx and listTbl[prevIdx] then
-                pcall(editToggle, prefix .. "_pick_" .. tostring(prevIdx), false)
-            end
-            pcall(editToggle, prefix .. "_edit_del", false)
-        end
-        if editValue then
-            pcall(editValue, prefix .. "_edit_world", UI_EDIT_STATE[wKey])
-            pcall(editValue, prefix .. "_edit_door", UI_EDIT_STATE[dKey])
-        end
-        STATE.ignore_ui_sync = prevIgnore
-        if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE[wKey]) end
-    elseif UI_EDIT_STATE[idxKey] == idx then
-        UI_EDIT_STATE[idxKey] = nil
-    end
-end
-
-local function resetEditableListState(kind, prefix, toggleCount)
-    UI_EDIT_STATE[kind .. "_idx"]     = nil
-    UI_EDIT_STATE[kind .. "_world"]   = ""
-    UI_EDIT_STATE[kind .. "_door"]    = ""
-    UI_EDIT_STATE[kind .. "_del"]     = false
-    UI_EDIT_STATE[kind .. "_w_dirty"] = false
-    UI_EDIT_STATE[kind .. "_d_dirty"] = false
-    if prefix then
-        local prevIgnore = STATE.ignore_ui_sync
-        STATE.ignore_ui_sync = true
-        if editToggle then
-            for k = 1, (toggleCount or 0) do
-                pcall(editToggle, prefix .. "_pick_" .. tostring(k), false)
-            end
-            pcall(editToggle, prefix .. "_edit_del", false)
-        end
-        if editValue then
-            pcall(editValue, prefix .. "_edit_world", "")
-            pcall(editValue, prefix .. "_edit_door", "")
-        end
-        STATE.ignore_ui_sync = prevIgnore
-    end
-end
-
-local function applyEditableListAction(kind, listTbl, prefix, emptyMsg, delLabel, editLabel, onUpdated)
-    local idxKey = kind .. "_idx"
-    local wKey   = kind .. "_world"
-    local dKey   = kind .. "_door"
-    local delKey = kind .. "_del"
-    local wdKey  = kind .. "_w_dirty"
-    local ddKey  = kind .. "_d_dirty"
-
-    local idx = UI_EDIT_STATE[idxKey]
-    if (not idx or not listTbl[idx]) and _IO.readGLBool then
-        for k = 1, #listTbl do
-            if _IO.readGLBool(prefix .. "_pick_" .. tostring(k), false) then
-                idx = k
-                UI_EDIT_STATE[idxKey] = k
-                if not UI_EDIT_STATE[wdKey] then UI_EDIT_STATE[wKey] = tostring(listTbl[k].name or "") end
-                if not UI_EDIT_STATE[ddKey] then UI_EDIT_STATE[dKey] = tostring(listTbl[k].door or "") end
-                break
-            end
-        end
-    end
-
-    if not idx or not listTbl[idx] then
-        if sendNotification then pcall(sendNotification, emptyMsg) end
-        return
-    end
-
-    local wantDel = (UI_EDIT_STATE[delKey] == true) or (_IO.readGLBool and _IO.readGLBool(prefix .. "_edit_del", false) == true)
-    if wantDel then
-        local remName = listTbl[idx].name
-        table.remove(listTbl, idx)
-        resetEditableListState(kind, prefix, #listTbl)
-        persistConfig()
-        if onUpdated then pcall(onUpdated) end
-        if sendNotification then pcall(sendNotification, delLabel .. ": " .. tostring(remName)) end
-    else
-        local nw = UI_EDIT_STATE[wdKey]
-            and tostring(UI_EDIT_STATE[wKey] or "")
-            or readGLString(prefix .. "_edit_world", UI_EDIT_STATE[wKey] or "")
-        nw = tostring(nw or ""):upper():gsub("%s+", "")
-        local nd = UI_EDIT_STATE[ddKey]
-            and tostring(UI_EDIT_STATE[dKey] or "")
-            or readGLString(prefix .. "_edit_door", UI_EDIT_STATE[dKey] or "")
-        nd = tostring(nd or ""):gsub("%s+", "")
-
-        if nw ~= "" then listTbl[idx].name = nw end
-        listTbl[idx].door = nd
-        local updatedName = listTbl[idx].name
-
-        resetEditableListState(kind, prefix, #listTbl)
-        persistConfig()
-        if onUpdated then pcall(onUpdated) end
-        if sendNotification then pcall(sendNotification, editLabel .. ": " .. tostring(updatedName)) end
-    end
-end
 
 local function formatLiveListBody(items, emptyText, withStatus)
     if type(items) ~= "table" or #items == 0 then
@@ -7654,30 +7396,20 @@ end
 rebuildWorldTabUI = function()
     if not addIntoModule then return end
     pcall(addIntoModule, buildWorldTabJSON(), "Boren Store")
-    local newAdded = false
     for i = 1, #(CFG.world_list or {}) do
-        if registerSingleAlias and registerSingleAlias("df_wl_pick_" .. tostring(i)) then
-            newAdded = true
-        end
+        if registerSingleAlias then registerSingleAlias("df_wl_pick_" .. tostring(i)) end
     end
-    if newAdded and applyHook then pcall(applyHook) end
 end
 
 rebuildStorageTabUI = function()
     if not addIntoModule then return end
     pcall(addIntoModule, buildStorageTabJSON(), "Boren Store")
-    local newAdded = false
     for i = 1, #(CFG.storage_tool_list or {}) do
-        if registerSingleAlias and registerSingleAlias("df_tl_pick_" .. tostring(i)) then
-            newAdded = true
-        end
+        if registerSingleAlias then registerSingleAlias("df_tl_pick_" .. tostring(i)) end
     end
     for i = 1, #(CFG.storage_seed_list or {}) do
-        if registerSingleAlias and registerSingleAlias("df_sl_pick_" .. tostring(i)) then
-            newAdded = true
-        end
+        if registerSingleAlias then registerSingleAlias("df_sl_pick_" .. tostring(i)) end
     end
-    if newAdded and applyHook then pcall(applyHook) end
 end
 
 -- Handle events from Native Growlauncher Menu ("Boren Store")
@@ -7688,7 +7420,6 @@ local function toBoolVal(v)
 end
 
 local function handleUIValue(vtype, name, value)
-    if STATE.ignore_ui_sync then return end
     -- Shift argumen jika GrowLauncher memanggil onValue(alias, value) atau alias ada di vtype
     if type(vtype) == "string" and (name == nil or type(name) ~= "string" or (type(name) == "string" and vtype:sub(1, 3) == "df_")) then
         value = name
@@ -7739,24 +7470,62 @@ local function handleUIValue(vtype, name, value)
         return
     elseif name:sub(1, 11) == "df_wl_pick_" then
         local idx = tonumber(name:sub(12))
-        pickEditableListItem("wl", CFG.world_list, idx, toBoolVal(value), "df_wl")
+        if idx and CFG.world_list[idx] then
+            if toBoolVal(value) then
+                UI_EDIT_STATE.wl_idx = idx
+                UI_EDIT_STATE.wl_world = CFG.world_list[idx].name or ""
+                UI_EDIT_STATE.wl_door = CFG.world_list[idx].door or ""
+                UI_EDIT_STATE.wl_del = false
+                if editValue then
+                    pcall(editValue, "df_wl_edit_world", UI_EDIT_STATE.wl_world)
+                    pcall(editValue, "df_wl_edit_door", UI_EDIT_STATE.wl_door)
+                end
+                if editToggle then pcall(editToggle, "df_wl_edit_del", false) end
+                if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE.wl_world) end
+            elseif UI_EDIT_STATE.wl_idx == idx then
+                UI_EDIT_STATE.wl_idx = nil
+            end
+        end
         return
     elseif name == "df_wl_edit_world" then
         UI_EDIT_STATE.wl_world = tostring(value or ""):upper():gsub("%s+", "")
-        UI_EDIT_STATE.wl_w_dirty = true
         return
     elseif name == "df_wl_edit_door" then
         UI_EDIT_STATE.wl_door = tostring(value or ""):gsub("%s+", "")
-        UI_EDIT_STATE.wl_d_dirty = true
         return
     elseif name == "df_wl_edit_del" then
         UI_EDIT_STATE.wl_del = toBoolVal(value)
         return
     elseif name == "df_btn_wl_apply" then
-        applyEditableListAction("wl", CFG.world_list, "df_wl", "Pilih dulu salah satu world dari daftar!", "World dihapus", "World diperbarui", function()
+        local idx = UI_EDIT_STATE.wl_idx
+        if not idx or not CFG.world_list[idx] then
+            if sendNotification then pcall(sendNotification, "Pilih dulu salah satu world dari daftar!") end
+            return
+        end
+        if UI_EDIT_STATE.wl_del then
+            local remName = CFG.world_list[idx].name
+            table.remove(CFG.world_list, idx)
+            UI_EDIT_STATE.wl_idx = nil
+            UI_EDIT_STATE.wl_world = ""
+            UI_EDIT_STATE.wl_door = ""
+            UI_EDIT_STATE.wl_del = false
+            persistConfig()
             updateWorldDisplayList()
-            if rebuildWorldTabUI then rebuildWorldTabUI() end
-        end)
+            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
+            if sendNotification then pcall(sendNotification, "World dihapus: " .. tostring(remName)) end
+        else
+            local nw = readGLString("df_wl_edit_world", UI_EDIT_STATE.wl_world):upper():gsub("%s+", "")
+            local nd = readGLString("df_wl_edit_door", UI_EDIT_STATE.wl_door):gsub("%s+", "")
+            if nw ~= "" then CFG.world_list[idx].name = nw end
+            CFG.world_list[idx].door = nd
+            UI_EDIT_STATE.wl_idx = nil
+            UI_EDIT_STATE.wl_world = ""
+            UI_EDIT_STATE.wl_door = ""
+            persistConfig()
+            updateWorldDisplayList()
+            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
+            if sendNotification then pcall(sendNotification, "World diperbarui: " .. tostring(CFG.world_list[idx].name)) end
+        end
         return
     elseif name == "df_btn_wl_live" then
         if sendDialog then
@@ -7821,7 +7590,7 @@ local function handleUIValue(vtype, name, value)
         CFG.manual_door_text = ""
         STATE.buf_world_name = ""
         STATE.buf_world_door = ""
-        resetEditableListState("wl", "df_wl", 0)
+        UI_EDIT_STATE.wl_idx = nil
         persistConfig()
         updateWorldDisplayList()
         if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
@@ -7855,7 +7624,6 @@ local function handleUIValue(vtype, name, value)
         local fIn = readGLString("df_world_file", "")
         if fIn ~= "" then CFG.world_file_name = fIn:gsub("^%s+", ""):gsub("%s+$", "") end
         loadWorldListFromStorage(true)
-        resetEditableListState("wl", "df_wl", #(CFG.world_list or {}))
         if updateWorldDisplayList then updateWorldDisplayList() end
         if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
     elseif name == "df_world_random" then
@@ -7867,7 +7635,6 @@ local function handleUIValue(vtype, name, value)
         CFG.random_length = tonumber(value) or 6
     elseif name == "df_random_num" then
         CFG.random_use_numbers = toBoolVal(value)
-        persistConfig()
     elseif name == "df_ignore_lock" then
         CFG.ignore_lock = toBoolVal(value)
         persistConfig()
@@ -7982,29 +7749,62 @@ local function handleUIValue(vtype, name, value)
         return
     elseif name:sub(1, 11) == "df_tl_pick_" then
         local idx = tonumber(name:sub(12))
-        pickEditableListItem("tl", CFG.storage_tool_list, idx, toBoolVal(value), "df_tl")
+        if idx and CFG.storage_tool_list[idx] then
+            if toBoolVal(value) then
+                UI_EDIT_STATE.tl_idx = idx
+                UI_EDIT_STATE.tl_world = CFG.storage_tool_list[idx].name or ""
+                UI_EDIT_STATE.tl_door = CFG.storage_tool_list[idx].door or ""
+                UI_EDIT_STATE.tl_del = false
+                if editValue then
+                    pcall(editValue, "df_tl_edit_world", UI_EDIT_STATE.tl_world)
+                    pcall(editValue, "df_tl_edit_door", UI_EDIT_STATE.tl_door)
+                end
+                if editToggle then pcall(editToggle, "df_tl_edit_del", false) end
+                if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE.tl_world) end
+            elseif UI_EDIT_STATE.tl_idx == idx then
+                UI_EDIT_STATE.tl_idx = nil
+            end
+        end
         return
     elseif name == "df_tl_edit_world" then
         UI_EDIT_STATE.tl_world = tostring(value or ""):upper():gsub("%s+", "")
-        UI_EDIT_STATE.tl_w_dirty = true
         return
     elseif name == "df_tl_edit_door" then
         UI_EDIT_STATE.tl_door = tostring(value or ""):gsub("%s+", "")
-        UI_EDIT_STATE.tl_d_dirty = true
         return
     elseif name == "df_tl_edit_del" then
         UI_EDIT_STATE.tl_del = toBoolVal(value)
         return
     elseif name == "df_btn_tl_apply" then
-        applyEditableListAction("tl", CFG.storage_tool_list, "df_tl", "Pilih dulu Tool Storage dari daftar!", "Tool Storage dihapus", "Tool Storage diperbarui", function()
-            if #(CFG.storage_tool_list or {}) == 0 then
-                CFG.storage_pack_world = ""
-                CFG.storage_pack_door = ""
-                persistConfig()
-            end
+        local idx = UI_EDIT_STATE.tl_idx
+        if not idx or not CFG.storage_tool_list[idx] then
+            if sendNotification then pcall(sendNotification, "Pilih dulu Tool Storage dari daftar!") end
+            return
+        end
+        if UI_EDIT_STATE.tl_del then
+            local remName = CFG.storage_tool_list[idx].name
+            table.remove(CFG.storage_tool_list, idx)
+            UI_EDIT_STATE.tl_idx = nil
+            UI_EDIT_STATE.tl_world = ""
+            UI_EDIT_STATE.tl_door = ""
+            UI_EDIT_STATE.tl_del = false
+            persistConfig()
             if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
-            if rebuildStorageTabUI then rebuildStorageTabUI() end
-        end)
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, "Tool Storage dihapus: " .. tostring(remName)) end
+        else
+            local nw = readGLString("df_tl_edit_world", UI_EDIT_STATE.tl_world):upper():gsub("%s+", "")
+            local nd = readGLString("df_tl_edit_door", UI_EDIT_STATE.tl_door):gsub("%s+", "")
+            if nw ~= "" then CFG.storage_tool_list[idx].name = nw end
+            CFG.storage_tool_list[idx].door = nd
+            UI_EDIT_STATE.tl_idx = nil
+            UI_EDIT_STATE.tl_world = ""
+            UI_EDIT_STATE.tl_door = ""
+            persistConfig()
+            if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, "Tool Storage diperbarui: " .. tostring(CFG.storage_tool_list[idx].name)) end
+        end
         return
     elseif name == "df_btn_tl_live" then
         if sendDialog then
@@ -8019,7 +7819,7 @@ local function handleUIValue(vtype, name, value)
         CFG.storage_tool_list = {}
         CFG.storage_pack_world = ""
         CFG.storage_pack_door = ""
-        resetEditableListState("tl", "df_tl", 0)
+        UI_EDIT_STATE.tl_idx = nil
         persistConfig()
         if updateToolStorageDisplayList then pcall(updateToolStorageDisplayList) end
         if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
@@ -8077,29 +7877,62 @@ local function handleUIValue(vtype, name, value)
         return
     elseif name:sub(1, 11) == "df_sl_pick_" then
         local idx = tonumber(name:sub(12))
-        pickEditableListItem("sl", CFG.storage_seed_list, idx, toBoolVal(value), "df_sl")
+        if idx and CFG.storage_seed_list[idx] then
+            if toBoolVal(value) then
+                UI_EDIT_STATE.sl_idx = idx
+                UI_EDIT_STATE.sl_world = CFG.storage_seed_list[idx].name or ""
+                UI_EDIT_STATE.sl_door = CFG.storage_seed_list[idx].door or ""
+                UI_EDIT_STATE.sl_del = false
+                if editValue then
+                    pcall(editValue, "df_sl_edit_world", UI_EDIT_STATE.sl_world)
+                    pcall(editValue, "df_sl_edit_door", UI_EDIT_STATE.sl_door)
+                end
+                if editToggle then pcall(editToggle, "df_sl_edit_del", false) end
+                if sendNotification then pcall(sendNotification, "Dipilih: " .. UI_EDIT_STATE.sl_world) end
+            elseif UI_EDIT_STATE.sl_idx == idx then
+                UI_EDIT_STATE.sl_idx = nil
+            end
+        end
         return
     elseif name == "df_sl_edit_world" then
         UI_EDIT_STATE.sl_world = tostring(value or ""):upper():gsub("%s+", "")
-        UI_EDIT_STATE.sl_w_dirty = true
         return
     elseif name == "df_sl_edit_door" then
         UI_EDIT_STATE.sl_door = tostring(value or ""):gsub("%s+", "")
-        UI_EDIT_STATE.sl_d_dirty = true
         return
     elseif name == "df_sl_edit_del" then
         UI_EDIT_STATE.sl_del = toBoolVal(value)
         return
     elseif name == "df_btn_sl_apply" then
-        applyEditableListAction("sl", CFG.storage_seed_list, "df_sl", "Pilih dulu Seed Storage dari daftar!", "Seed Storage dihapus", "Seed Storage diperbarui", function()
-            if #(CFG.storage_seed_list or {}) == 0 then
-                CFG.storage_seed_world = ""
-                CFG.storage_seed_door = ""
-                persistConfig()
-            end
+        local idx = UI_EDIT_STATE.sl_idx
+        if not idx or not CFG.storage_seed_list[idx] then
+            if sendNotification then pcall(sendNotification, "Pilih dulu Seed Storage dari daftar!") end
+            return
+        end
+        if UI_EDIT_STATE.sl_del then
+            local remName = CFG.storage_seed_list[idx].name
+            table.remove(CFG.storage_seed_list, idx)
+            UI_EDIT_STATE.sl_idx = nil
+            UI_EDIT_STATE.sl_world = ""
+            UI_EDIT_STATE.sl_door = ""
+            UI_EDIT_STATE.sl_del = false
+            persistConfig()
             if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
-            if rebuildStorageTabUI then rebuildStorageTabUI() end
-        end)
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, "Seed Storage dihapus: " .. tostring(remName)) end
+        else
+            local nw = readGLString("df_sl_edit_world", UI_EDIT_STATE.sl_world):upper():gsub("%s+", "")
+            local nd = readGLString("df_sl_edit_door", UI_EDIT_STATE.sl_door):gsub("%s+", "")
+            if nw ~= "" then CFG.storage_seed_list[idx].name = nw end
+            CFG.storage_seed_list[idx].door = nd
+            UI_EDIT_STATE.sl_idx = nil
+            UI_EDIT_STATE.sl_world = ""
+            UI_EDIT_STATE.sl_door = ""
+            persistConfig()
+            if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
+            if sendNotification then pcall(sendNotification, "Seed Storage diperbarui: " .. tostring(CFG.storage_seed_list[idx].name)) end
+        end
         return
     elseif name == "df_btn_sl_live" then
         if sendDialog then
@@ -8114,7 +7947,7 @@ local function handleUIValue(vtype, name, value)
         CFG.storage_seed_list = {}
         CFG.storage_seed_world = ""
         CFG.storage_seed_door = ""
-        resetEditableListState("sl", "df_sl", 0)
+        UI_EDIT_STATE.sl_idx = nil
         persistConfig()
         if updateSeedStorageDisplayList then pcall(updateSeedStorageDisplayList) end
         if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
@@ -8155,10 +7988,8 @@ local function handleUIValue(vtype, name, value)
         testDropCustomSaveItem()
     elseif name == "df_auto_collect" then
         CFG.auto_collect = toBoolVal(value)
-        persistConfig()
     elseif name == "df_collect_range" then
         CFG.collect_range = tonumber(value) or 3
-        persistConfig()
     elseif name == "df_auto_reconnect" then
         CFG.auto_reconnect = toBoolVal(value)
     elseif name == "df_anti_lava" then
@@ -8171,8 +8002,6 @@ local function handleUIValue(vtype, name, value)
         CFG.delay_clear_sides = math.max(0, tonumber(value) or 120)
     elseif name == "df_break_3_mode" then
         CFG.break_3_mode = toBoolVal(value)
-        setPref("break_3_mode_v2", CFG.break_3_mode)
-        persistConfig()
     elseif name == "df_break_cave" then
         CFG.break_cave_bg = toBoolVal(value)
     elseif name == "df_break_lava" then
@@ -8308,15 +8137,8 @@ end
 
 -- Alias camelCase & PascalCase untuk OnValue
 onValue = OnValue
-_G.OnValue = OnValue
-_G.onValue = OnValue
 
--- Registrasi hook onvalue sebelum UI dibangun
-if addHook then
-    pcall(addHook, OnValue, "onvalue")
-end
-
--- Registrasi UI "Boren Store" saat script di-load
+-- Registrasi UI "Boren Store" saat script di-load (Hanya jika native tabs diaktifkan)
 if true then
     CFG.enable_native_tabs = true
     registerNativeBorenStoreUI()
@@ -8326,12 +8148,9 @@ if true then
     updateSeedStorageDisplayList()
 end
 
--- Daftarkan setOnValue untuk alias UI yang aktif agar tombol/input merespons di semua versi Growlauncher
-local registeredUIAliases = {}
+-- Daftarkan setOnValue untuk semua alias UI agar tombol/input merespons di semua versi Growlauncher
 registerSingleAlias = function(aliasName)
-    if not setOnValue or not aliasName or aliasName == "" then return false end
-    if registeredUIAliases[aliasName] then return false end
-    registeredUIAliases[aliasName] = true
+    if not setOnValue or not aliasName or aliasName == "" then return end
     pcall(setOnValue, aliasName, function(a1, a2, a3)
         if a2 == aliasName then
             OnValue(a1, a2, a3)
@@ -8341,7 +8160,6 @@ registerSingleAlias = function(aliasName)
             OnValue(0, aliasName, a1)
         end
     end)
-    return true
 end
 
 local ALL_UI_ALIASES = {
@@ -8379,14 +8197,15 @@ if setOnValue then
     for i = 1, #(CFG.storage_seed_list or {}) do registerSingleAlias("df_sl_pick_" .. tostring(i)) end
 end
 
+-- Daftarkan hook onvalue (sesuai docs/hooks/index.md: addHook lalu applyHook)
+if addHook then
+    pcall(addHook, onValue, "onvalue")
+end
 if applyHook then
     pcall(applyHook)
 end
 end
-local okInitDFUI, errInitDFUI = pcall(initBorenStoreNativeUI)
-if not okInitDFUI and LogToConsole then
-    pcall(LogToConsole, "`4[Boren DF UI Init Err] " .. tostring(errInitDFUI))
-end
+initBorenStoreNativeUI()
 
 if sendNotification then
     pcall(sendNotification, "Boren Store Auto DF siap!")
