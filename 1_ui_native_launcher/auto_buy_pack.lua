@@ -629,24 +629,6 @@ function _BP.showWarningPopup(title, msg, alias)
     end
 end
 
-function _BP.hasAnyInvAt200(beforeSnap, trackedIDs)
-    if not getInventory then return false, nil end
-    local snap = snapshotInventory()
-    for _, id in ipairs(trackedIDs or {}) do
-        if (snap[id] or 0) >= 200 then
-            return true, id
-        end
-    end
-    if type(beforeSnap) == "table" then
-        for id, amt in pairs(snap) do
-            if amt >= 200 and (beforeSnap[id] or 0) < amt then
-                return true, id
-            end
-        end
-    end
-    return false, nil
-end
-
 local function logMsg(msg)
     msg = "[Auto Buy By Boren] " .. tostring(msg or "")
     if LogToConsole then
@@ -814,6 +796,24 @@ local function snapshotInventory()
         end
     end
     return snap
+end
+
+function _BP.hasAnyInvAt200(beforeSnap, trackedIDs)
+    if not getInventory then return false, nil end
+    local snap = snapshotInventory()
+    for _, id in ipairs(trackedIDs or {}) do
+        if (snap[id] or 0) >= 200 then
+            return true, id
+        end
+    end
+    if type(beforeSnap) == "table" then
+        for id, amt in pairs(snap) do
+            if amt >= 200 and (beforeSnap[id] or 0) < amt then
+                return true, id
+            end
+        end
+    end
+    return false, nil
 end
 
 local function getInvCount(itemID)
