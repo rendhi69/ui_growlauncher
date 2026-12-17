@@ -139,6 +139,8 @@ end
 -- 2. GITHUB PACK DATABASE + LOCAL CUSTOM PACKS & RUNTIME STATE
 -- ============================================================================
 local GITHUB_DEBUGPACK_URLS = {
+    "https://raw.githubusercontent.com/rendhi69/ui_growlauncher/main/1_ui_native_launcher/debugpack.txt",
+    "https://cdn.jsdelivr.net/gh/rendhi69/ui_growlauncher@main/1_ui_native_launcher/debugpack.txt",
     "https://raw.githubusercontent.com/rendhi69/data-_id_item/main/debugpack.txt",
     "https://cdn.jsdelivr.net/gh/rendhi69/data-_id_item@main/debugpack.txt",
     "https://raw.githubusercontent.com/rendhi69/data-_id_item/refs/heads/main/debugpack.txt",
@@ -146,9 +148,155 @@ local GITHUB_DEBUGPACK_URLS = {
 }
 
 local FALLBACK_MINIMAL_PACKS = [=[
-World Lock:world_lock:2000:242
-World Lock Pack:world_lock_10_pack:20000:242
+5-pack of Grow Spray Fertilizer:grow_spray:200:228
+Adventure Pack:adventure_pack:20000:4780,1704,1692,1698,1696,1702,1694,4706,4704,1706,1684,1682
+Advertisers Pack:anzu_pack1:10000:10874,10872,10870,10876
+Alien Scanner Pack:alien_scanner:35000:11406
+Ambulance:ambulance:25000:1272
+Antigravity Generator:antigravity_generator:450000:4992
+Astro Pack:astro_pack:5000:1152,1154,1130,1128,1160,1162,1164,1146,1144,1142,1140,1148
+B.O.O Training Pack:boo_pack:10000:3710,3714,3716,3720
+Bag Of Mutant Mixers:gross_mixers:10000:8396,8398,8392,8394,8390,9102,9104,9106,9108
+Basic Splicing Kit:basic_splice:200:101,21,1139,381,17,57,13,3567,11
+Beach Blast Bingo:summer_pack:20000:834,836,830,11044,12352
+Beach Party Ticket:beach_party_ticket:5000:12266
+Beach Party Training Ticket:beach_party_ticket_tacky:500:13596
+Big Lock:big_lock:200:204
+Bountiful Blast:bountiful_blast:5000:8738
+Bountiful Seed Pack:bountiful_seed_pack:1000:8970
+Builder Locks:builders_lock:50000:4994
+Building Block Machine:building_blocks_machine:8000:8196
+Carrot Sword:carrot_sword:15000:2908
+Cave Blast:cave_blast:30000:3562
+Change Of Addres:change_addr:20000:2580
+Chemsynth Pack:chemsynth:10000:4442,4434,4440,4438,4436,4432,4430
+Cinema Pack:cinema_pack:6000:1596,1608,1606,1604,1600,1598,1594,1590,1592,1588
+City Pack:city_pack:8000:994,986,992,990,996,998,988,1004,1006,1002,1008
+Clothes Pack:clothes:50:370,3578,372,374,42,40,130,270,236,142,694,10034,140,76,48,34,36,122,238,66,38,90,208,272,144,2938,354,138,214,11202,342,1846,210,234
+Clothes Pack (alt ID):clothes_pack:50:234,210,1846,342,11202,214,138,354,2938,144,272,208,90,38,66,238,122,36,34,44,48,76,140,10034,694,142,236,270,130,40,68,42,374,372,3578,370
+Composer's Pack:music_pack:5000:418,416,414,426,424,422,420,412
+Contact Lens Pack:contact_lenses:15000:6676,6674,6672,6670,6678
+Cracker's:crackers:12500:5402
+Crime Wave:crime_wave:5000:2320,2322,2324,2326,2328,2292,2294,2296,2298,2300,2332,2334,2336,2338,2340,2308,2310,2312,2314,2316,2382
+CyBlocks Command Pack:robot_command_pack:2000:5704,5702,5698,5700,5696,5694,5690,5692,5688,5686,5682,5684,5680,5678,5676,5672,5674
+CyBlocks Starter Pack:robot_starter_pack:5000:5668,5680,5676,5672,5678,5674
+CyBot Pack:robot_pack:15000:5670,5710,5708
+Dabstep Low Top Sneakers:dabstep_shoes:30000:6790
+Dark Ticket:dark_ticket:6000:9018
+Deluxe Grow Spray:deluxe_grow_spray:900:1778
+Diamond Builder Bonanza:diamond_provider:45000:10450
+DigiVend Machine:digi_vend:12000:9268
+Door And Sign Hello Pack:door_pack:12:12,20
+Door Mover:door_mover:5000:1404
+Dragon Hand:dragon_hand:50000:900
+Dungeon Pack:dungeon_pack:10000:692,696,694,690,688,686,684,682,680
+EctoJuicer:ectojuicer:30000:6096
+Education Pack:school_pack:5000:678,672,670,676,658,654,650,652,674,8872,8870,8876,8874
+Eye Drop Pack:eye_drops:30000:5468,5466,5464,5462,5460,5458
+Fantasy Pack:fantasy_pack:5000:583,596,598,606,608,604,594,600
+Farm Pack:farm_pack:15000:866,872,880,884,888,886,890,892,894,896,898
+Fashion Pack:fashion_pack:5000:11800,11206,10080,2672,2684,2660,2648,2708,2646
+Fire Truck:fire_truck:50000:3068
+Firefighter Pack:firefighter:10000:3072,3066,3052,3060,3056,3048
+Fish Flakes:fish_flakes:7500:5536
+Fish Medicine:fish_medicine:1500:5532
+Fish Reviver:fish_reviver:5000:5534
+Fish Train' Pack:fish_training_pack:10000:5536,5532,5530
+Fishin' Pack:fishin_pack:10000:2912,2914,5522,5524,3044,3004,822,3002
+Galactic Goodies:star_supplies:15000:6416,6520,6538,6522,6528,6540,6518,6530,6524,6536,6534,6532,6526
+Game Pack:game_pack:50000:1658,1656,1622,1618,1616,1660
+Gangland Style:gang_pack:5000:462,464,466,468,474,476,470,472,480,478
+Garuda Chest:garuda_chest:25000:12566
+Geiger Counter:geiger:25000:2204
+Ghost Hunter's Pack:ghost_hunting:10000:13820
+Gift Of Grow:growganoth:20000:10386
+Growley Motorcycle:motorcycle:50000:1950
+Harvest Blast:harvest_pack:10000:1060
+Harvest Seed Crate:harvest_seed_pack:15000:13888
+Home Pack:home_pack:50000:1474,1476,1478,1454,1472,1450,1480,1448,1482
+Huge Lock:huge_lock:500:206
+Imperial Starship Blast:starship_blast:10000:6420
+Infernal Shades:infernal_shades:25000:12474
+Little Red Corvette:corvette:25000:766
+Mad Science Kit:science_pack:5000:918,920,924,914,916,930,904,12494,770,772,912,928
+Mars Blast:mars_blast:15000:1136
+Master Surgeon's Tools:surg_value_pack:45000:1270,4316,4310,1258,4312,4318,4308,1260,1268,4314,1264,1266,1262,4296
+Mid-Pacific Owl:owl:30000:1540
+Monkey On Your Back:monkey_on_back:50000:2900
+Mooncake Magnificence:mooncake_mag:5000:10158
+Mooncake Magnificence Sale:mooncake_sale:12500:10158
+Offering Table:offering_alter_hoa:5000:12598
+Painter's Pack:paintbrush:30000:3494,3480,3490,3488,3478,3492,3486,3482,3484
+Paleontologist's Kit:paleo_kit:20000:4132,3932,3934,4128,3938
+Pet Slime:pet_slime:100000:3166
+Pinata Whistle:pinata_whistle:7500:722
+Pineapple Guzzler Power Pack:pineapple_guzzler_pack:7500:10924,11002
+Pleiadian Star Ship:star_ship:25000:760
+Prehistoric Pack:prehistoric_pack:5000:1328,1324,1322,1326,1342,1340,1332,1334,1338,1330,1336
+Pristine Bonesaw:pristine_forceps:3500:6250
+Pristine Cultivator:pristine_cultivator:5000:6834
+Pristine Hammer:pristine_hammer:5000:6238
+Pristine Rolling:pristine_spatula:3500:7308
+Pristine Scanner:pristine_scanner:5000:6940
+Pristine Scythe:pristine_scythe:5000:6244
+Pristine Trowel:pristine_trowel:5000:6828
+Punch Jammer:punch_jammer:15000:1276
+Racing Action Pack:race_pack:3500:486,484,482,410,430,428,496,356,488,490,494,492
+Rare Clothes Pack:rare_clothes:500:250,1716,82,78,94,662,754,146,356,72,46,124,1720,92,1122,212,84,1722,1844,2718,70,4966,288,232,788,148,96,3932,448,98,134,50,74,1504,494,266,852,132,2954,3934,3060,3056,1800,88,2960,1022,2578,3164,86,302,1332,304,1116,6788,894,492,1690,316,1850,1718,1838,1032,1860,1026,3048,352,724,1590,798,488,1342,794,268,1502,8884,1858,594,3466,1314,1688,1312,3590,446,1856,1854,1516,1316,2700,4968,4964,6796,1862,310,290,296,6674,1864,4954,1476,896,1848,496,136,158,2958,2576,1954,152,1126,796,1524,2928,80,2934,150,1120,1142,1478,154,9356,452,258,2882,156,1140,3530,312,1124,890,1330,3052,294,1650,1652,348,1736,576,5016,1708,292,1146,1028,1762,600,11204
+Rare Seed Pack:rare_seed:1000:2293,2295,2297,2299,2301,2305,2629,2309,2311,2313,2315,2317,2321,2323,2325,2327,2329,2333,2335,2337,2339,2341,2319,2331,2343,4697,2447,2519,2629,2727,231,487,483,2019,427,1757,2009,281,781,329,459,1041,421,2787,2789,1043,2797,181,613,65,4983,283,553,425,4635,987,627,2017,989,61,4639,973,3523,331,265,859,433,253,339,1105,439,4567,333,677,5673,1427,5603,183,10533,5731,7223,10833,6035,6813,1113,1047,653,2811,4703,1429,847,665,485,1613,833,2025,1775,3931,429,3831,423,437,1773,4767,1299,361,667,2815,3473,301,4637,5683,2709,415,955,461,861,9389,5467,2791,2815,1803,419,2027,685,555,741,10531,5729,7221,10831,6033,6811,621,6401,1107,359,3471,855,309,1685,1449,1309,441,1111,221,1431,3065,9307,1257,1501,1109,4641,3587,1103,417,743,431,3823,2949,1131,3825,727,5379,729,187,787,5459,3423,3261,3521,5461,3721,327,247,63,3479,445,4783,299,863,8935,1451,261,1871,1499,455,9391,683,1159,551,1745,411,3005,557,687,4799,559,4643,3899,1605,9309,567,565,1155,3827,1327,1767,993,1157,563,4721,115,1423,10515,1329,6545,287,669,777,5463,1655,1599,561,4585,3413,4745,1771,2011,1161,1729,3757,3753,321,3265,3263,623,775,6397,129,4667,759,3767,1529,6543,4707,3835,1435,651,8929,569,527,3287,1595,6063,2795,1003,1731,4943,4963,597,4669,1531,1523,625,4297,599,657,571,873,3755,2969,1725,4603,1447,3267,5375,1683
+Red Bicycle:red_bicycle:30000:2974
+Riding Raptor:raptor:25000:1320
+Rockin' Pack:rockin_pack:9999:1726,1730,1728,1724,1720,1722,1732,1718,1714,1712,1710
+Shop Pack:shop_pack:10000:1420,1434,1446,1430,1432,1428,1426,1422,1436
+Signal Jammer:signal_jammer:2000:226
+Silkworm:silkworn:7000:3316
+Small Lock:small_lock:50:202
 Small Seed Pack:5seed:100:5706
+Small Seed Pack Collection:ssp_10_pack:1000:5706
+Solar Collector:sollar_collector:8000:3078
+Sportsball Pack:sportsball_pack:20000:13600,6676,6670,2906,2888,2884,2880,6672,2882,2878,2890,2886,6668,2894,2892,2898,2896,6674,2904,2902
+StarBoard:starboard:30000:1740
+Steampack:steampack:20000:3292,3280,3284,3282,3270,3260
+Stick Horse:stick_horse:25000:1012
+Superhero Pack:superhero:10000:6684,7148,2196,2200,2202,2198,2194,6694,2162,2164,2160,2158,6696,6686,2126,2128,2124,2122,6692,6682,2102,2104,2100,2098,2114,2116,2112,2110,6690,6680,2174,2176,2172,2170,2078,2080,2076,2074,6688,6678,2138,2140,2136,2134,2186,2188,2184,2182,2150,2152,2148,2146,2208
+Surgery Starter Pack:surg_starter_pack:5000:1240,1256,1242,1244,1246,1248
+Surgical Kit:surgical_kit:12000:1258,1260,1262,1264,1266,1268,1270,4308,4310,4312,4314,4316,4318,4296
+SurgWorld Blast:surg_blast:15000:8556,8554,14668
+Thanks Giving Bells:thanksgiving_bell:7599:7342
+Thermonuclear Blast:thermo_blast:15000:1402
+Tidal Shades:tidal_shades:25000:12476
+Tiny Horsie:tiny_horsie:25000:592
+Transmutabooth:transmutation_device:25000:9170
+Treasure Blast:treasure_blast:10000:7588
+Tropical Fruit Crate:tropical_fruits_crate:10000:13550
+Tropical Panic Pack:tropical_panic_pack_0_0:18000:13550
+Turkey Hunting Pack:thanksgiving_bell_pack:20000:7342,10192
+Turtle Hat:nyan_hat:25000:574
+Undersea Blast:undersea_blast:15000:1532
+Unicorn Garland:unicorn:50000:1648
+Valentine's Goodies:valentines:7500:3402,5664
+Valentine's Weather:valentines_weather:10000:5654
+Vegas Pack:vegas_pack:20000:798,796,794,758,756,754,456,752,1582,740,1922,1920,1924,1918,1916,743,747,749,744
+Vending Hub-Checkout Counter:checkout_counter:50000:9270
+Vending Machine:vending_machine:8000:2978
+Verdant Shades:verdant_shades:25000:12478
+Weather Machine-Arid:weather_arid:10000:946
+Weather Machine-Background:weather_backgd:150000:5000
+Weather Machine-Digital:digital_rain_weather:30000:6854
+Weather Machine-Infinity:infinity_weather_machine:50000:10058
+Weather Machine-Jungle:weather_jungle:20000:4776
+Weather Machine-Night:weather_night:10000:934
+Weather Machine-Rainy:weather_rainy:10000:984
+Weather Machine-Stuff:weather_stuff:50000:3832
+Weather Machine-Sunny:weather_sunny:1000:932
+Weather Machine-Warp Speed:weather_warp:10000:1750
+Well of Love:wishing_well:5000:10656
+Wild West Pack:west_pack:8000:1016,1020,1048,1046,1044,1042,1040,1038,1032,1034,1036,1028,1026,1024,1030,1022
+Winterfest calendar-2024:winterfest_calendar_2024:65000:15010
+Wonder Provider:wonder_provider:50000:12680
+World Lock:world_lock:2000:242
+World Lock 10:world_lock_10_pack:20000:242
+Zombie Jammer:zombie_jammer:15000:1278
 ]=]
 
 local DEBUGPACK_CACHE_PATHS = {
@@ -488,7 +636,10 @@ local function reloadAllPackSources(allowNetwork)
     PACK_CATALOG = {}
     PACK_BY_CODE = {}
 
-    local sourceTag = "Database"
+    -- Selalu muat database bawaan terbaru (149 pack) sebagai basis
+    pcall(loadPacksIntoCatalog, FALLBACK_MINIMAL_PACKS, false)
+    local sourceTag = "Built-in"
+
     local ghRaw = nil
     if allowNetwork then
         local okNet, rawRes = pcall(fetchDebugPacksFromGitHub)
@@ -499,21 +650,16 @@ local function reloadAllPackSources(allowNetwork)
 
     if ghRaw then
         pcall(loadPacksIntoCatalog, ghRaw, false)
-        pcall(writeLocalFileAny, DEBUGPACK_CACHE_PATHS, ghRaw)
+        if #ghRaw >= #FALLBACK_MINIMAL_PACKS then
+            pcall(writeLocalFileAny, DEBUGPACK_CACHE_PATHS, ghRaw)
+        end
         sourceTag = "Online"
-    end
-
-    if #PACK_CATALOG == 0 then
+    else
         local cacheRaw = readLocalFileAny(DEBUGPACK_CACHE_PATHS)
         if type(cacheRaw) == "string" and #cacheRaw > 0 then
             pcall(loadPacksIntoCatalog, cacheRaw, false)
             sourceTag = "Cache Lokal"
         end
-    end
-
-    if #PACK_CATALOG == 0 then
-        pcall(loadPacksIntoCatalog, FALLBACK_MINIMAL_PACKS, false)
-        sourceTag = "Offline"
     end
 
     -- Muat custom pack milik user agar selalu berada di daftar teratas & prioritas
@@ -1019,30 +1165,39 @@ local function scorePackMatch(entry, q, words, isNumericQ)
 end
 
 local function classifyPackBucket(entry)
-    if not entry then return 5 end
+    if not entry then return 6 end
     if entry.is_custom then return 0 end
     local hay = (tostring(entry.title or "") .. " " .. tostring(entry.code or "")):lower()
-    if hay:find("lock") or hay:find("door") or hay:find("vend") or hay:find("jammer")
+    if hay:find("summer") or hay:find("beach_party") or hay:find("pineapple_guzzler")
+        or hay:find("tropical") or hay:find("pinata") or hay:find("carrot_sword")
+        or hay:find("harvest_") or hay:find("mooncake") or hay:find("thanksgiving")
+        or hay:find("turkey") or hay:find("dark_ticket") or hay:find("growganoth")
+        or hay:find("offering_alter") or hay:find("valentine") or hay:find("wishing_well")
+        or hay:find("winterfest") or hay:find("garuda") or hay:find("dragon_hand")
+        or hay:find("wonder_provider") or hay:find("crackers") or hay:find("carnival")
+        or hay:find("halloween") or hay:find("easter") or hay:find("lunar")
+        or hay:find("event") then
+        return 1
+    elseif hay:find("lock") or hay:find("door") or hay:find("vend") or hay:find("jammer")
         or hay:find("upgrade_backpack") or hay:find("checkout") or hay:find("change_addr")
         or hay:find("antigravity") or hay:find("building_blocks") or hay:find("advertiser")
         or hay:find("sign") then
-        return 1
+        return 2
     elseif hay:find("seed") or hay:find("spray") or hay:find("splice") or hay:find("farm")
         or hay:find("weather") or hay:find("blast") then
-        return 2
+        return 3
     elseif hay:find("surg") or hay:find("fish") or hay:find("crime") or hay:find("silkwor")
         or hay:find("geiger") or hay:find("zombie") or hay:find("boo_pack") or hay:find("ecto")
         or hay:find("ghost") or hay:find("chem") or hay:find("science") or hay:find("robot")
         or hay:find("steampack") or hay:find("firefighter") or hay:find("paleo")
-        or hay:find("paintbrush") or hay:find("startopia") then
-        return 3
+        or hay:find("paintbrush") or hay:find("startopia") or hay:find("pristine") then
+        return 4
     elseif hay:find("clothe") or hay:find("fashion") or hay:find("shade") or hay:find("lens")
         or hay:find("eye_drop") or hay:find("hat") or hay:find("gang") or hay:find("suit")
-        or hay:find("ninja") or hay:find("rock") or hay:find("valentine") or hay:find("carnival")
-        or hay:find("winter") or hay:find("royal") then
-        return 4
+        or hay:find("ninja") or hay:find("rock") or hay:find("royal") or hay:find("shoes") then
+        return 5
     end
-    return 5
+    return 6
 end
 
 local function matchPackCategory(entry, catId)
@@ -2214,24 +2369,30 @@ local function initBuyPackNativeUI()
                 end
             end
 
-            -- 2. Kotak List Pack -> berisi kotak-kotak kategori (semua item langsung siap & scrollable)
+            -- 2. Kotak List Pack -> berisi kotak-kotak kategori (termasuk Event Packs & sortir A-Z)
             local dlgListPack = uiBuy:addDialog("List Pack", string.format("Pilih kategori pack (%d pack tersedia)", #PACK_CATALOG), {})
             if dlgListPack and dlgListPack.menu then
                 local bucketDefs = {
                     [0] = { title = "Custom Local Packs", sub = "Pack lokal tersimpan" },
-                    [1] = { title = "Locks & Basics", sub = "WL, Small Lock, Vend, Jammer" },
-                    [2] = { title = "Seeds & Farm", sub = "SSP, Rare Seed, Spray, Blast" },
-                    [3] = { title = "Professions & Jobs", sub = "Surgery, Fishing, Crime, Geiger" },
-                    [4] = { title = "Style & Wearables", sub = "Clothes, Shades, Lens, Hats" },
-                    [5] = { title = "Theme & Misc", sub = "Astro, Vehicles, Toys, Special" },
+                    [1] = { title = "Event Packs", sub = "Summer, Harvest, Halloween, Valentine, Winterfest" },
+                    [2] = { title = "Locks & Basics", sub = "WL, Small Lock, Vend, Jammer" },
+                    [3] = { title = "Seeds & Farm", sub = "SSP, Rare Seed, Spray, Blast" },
+                    [4] = { title = "Professions & Jobs", sub = "Surgery, Fishing, Crime, Geiger, Pristine" },
+                    [5] = { title = "Style & Wearables", sub = "Clothes, Shades, Lens, Hats" },
+                    [6] = { title = "Theme & Misc", sub = "Astro, Vehicles, Toys, Special" },
                 }
-                local buckets = { [0] = {}, [1] = {}, [2] = {}, [3] = {}, [4] = {}, [5] = {} }
+                local buckets = { [0] = {}, [1] = {}, [2] = {}, [3] = {}, [4] = {}, [5] = {}, [6] = {} }
                 for idx, entry in ipairs(PACK_CATALOG) do
                     local bk = classifyPackBucket(entry)
                     table.insert(buckets[bk], { idx = idx, entry = entry })
                 end
-                for b = 0, 5 do
+                for b = 0, 6 do
                     local listB = buckets[b]
+                    if b >= 1 and #listB > 1 then
+                        table.sort(listB, function(a, c)
+                            return tostring(a.entry.title or ""):lower() < tostring(c.entry.title or ""):lower()
+                        end)
+                    end
                     if #listB > 0 then
                         local cm = {}
                         if uiBuy.addChildToggle then
