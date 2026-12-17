@@ -278,8 +278,11 @@ local function parsePackLineSmart(rawLine, isCustom)
 
     code  = trimStr(code)
     title = trimStr(title)
-    if title == "" then title = code end
-    if code == "" then return nil end
+    local lowCode = code:lower()
+    if code == "" or code == "0" or lowCode == "nil" or lowCode == "null" or lowCode == "false" then
+        return nil
+    end
+    if title == "" or title == "0" then title = code end
 
     local cleanIds = {}
     local seenId = {}
@@ -381,20 +384,31 @@ local function loadCustomPacksFromLocal()
     local rawTxt = readLocalFileAny(CUSTOM_PACK_PATHS)
     local loaded = 0
     local seenCustom = {}
+    local dirtyInvalid = false
     local function ingestRaw(src)
         for line in tostring(src or ""):gmatch("[^;\r\n]+") do
-            local entry = parsePackLineSmart(line, true)
-            if entry and not seenCustom[entry.code:lower()] then
-                seenCustom[entry.code:lower()] = true
-                table.insert(CUSTOM_PACKS, entry)
-                upsertPackEntry(entry, true)
-                loaded = loaded + 1
+            local trimLine = trimStr(line)
+            if trimLine ~= "" and trimLine:sub(1, 1) ~= "#" then
+                local entry = parsePackLineSmart(trimLine, true)
+                if entry then
+                    if not seenCustom[entry.code:lower()] then
+                        seenCustom[entry.code:lower()] = true
+                        table.insert(CUSTOM_PACKS, entry)
+                        upsertPackEntry(entry, true)
+                        loaded = loaded + 1
+                    end
+                else
+                    dirtyInvalid = true
+                end
             end
         end
     end
     ingestRaw(rawTxt)
     if loaded == 0 then
         ingestRaw(tostring(loadPref("custom_packs_raw", "") or ""))
+    end
+    if dirtyInvalid then
+        saveCustomPacksToLocal()
     end
     return loaded
 end
@@ -824,10 +838,10 @@ end
 local function readGLRawString(alias)
     if getValue then
         local sawEmpty = false
-        for _, vt in ipairs({ 2, 5, 1 }) do
+        for _, vt in ipairs({ 2, 5 }) do
             local ok, v = pcall(getValue, vt, alias)
-            if ok and v ~= nil then
-                local s = trimStr(tostring(v))
+            if ok and type(v) == "string" then
+                local s = trimStr(v)
                 if s ~= "" then return s end
                 sawEmpty = true
             end
@@ -2416,14 +2430,19 @@ local function initBuyPackNativeUI()
     end
 
 local function handleAddCustomPackFromUI()
-        local qQuick = STATE.cp_q_dirty and trimStr(CFG.custom_quick_buf) or readGLString("bp_custom_quick", trimStr(CFG.custom_quick_buf))
-        local qTitle = STATE.cp_t_dirty and trimStr(CFG.custom_title_buf) or readGLString("bp_custom_title", trimStr(CFG.custom_title_buf))
-        local qCode  = STATE.cp_c_dirty and trimStr(CFG.custom_code_buf)  or readGLString("bp_custom_code",  trimStr(CFG.custom_code_buf))
-        local qIds   = STATE.cp_i_dirty and trimStr(CFG.custom_ids_buf)   or readGLString("bp_custom_ids",   trimStr(CFG.custom_ids_buf))
+        local function cleanCustomField(v)
+            local s = trimStr(v)
+            if s == "0" or s:lower() == "nil" then return "" end
+            return s
+        end
+        local qQuick = cleanCustomField(STATE.cp_q_dirty and CFG.custom_quick_buf or readGLString("bp_custom_quick", CFG.custom_quick_buf))
+        local qTitle = cleanCustomField(STATE.cp_t_dirty and CFG.custom_title_buf or readGLString("bp_custom_title", CFG.custom_title_buf))
+        local qCode  = cleanCustomField(STATE.cp_c_dirty and CFG.custom_code_buf  or readGLString("bp_custom_code",  CFG.custom_code_buf))
+        local qIds   = cleanCustomField(STATE.cp_i_dirty and CFG.custom_ids_buf   or readGLString("bp_custom_ids",   CFG.custom_ids_buf))
         local bufPrice = tonumber((tostring(CFG.custom_price_buf or ""):gsub("[,%s]", ""))) or 0
         local qPrice = STATE.cp_p_dirty and bufPrice or (readGLInt("bp_custom_price") or bufPrice)
 
-        local useQuick = (trimStr(qQuick) ~= "") and (STATE.cp_q_dirty or trimStr(qCode) == "")
+        local useQuick = (qQuick ~= "") and (STATE.cp_q_dirty or qCode == "")
         local newEntry = nil
         if useQuick then
             newEntry = parsePackLineSmart(qQuick, true)
