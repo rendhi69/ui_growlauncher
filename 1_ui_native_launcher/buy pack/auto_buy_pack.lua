@@ -211,21 +211,26 @@ local function writeLocalFileAny(paths, content)
 end
 
 local function writeLocalFileAll(paths, content)
-    local anyOk, firstPath = false, nil
-    if io and io.open then
-        for _, p in ipairs(paths) do
-            local ok, f = pcall(io.open, p, "w")
-            if ok and f then
-                local okW = pcall(function() f:write(tostring(content or "")) end)
-                pcall(function() f:close() end)
-                if okW then
-                    anyOk = true
-                    if not firstPath then firstPath = p end
-                end
+    local anyOk, firstPath, lastErr = false, nil, nil
+    if not (io and io.open) then
+        return false, nil, "io.open tidak tersedia di environment ini"
+    end
+    for _, p in ipairs(paths) do
+        local ok, f, openErr = pcall(io.open, p, "w")
+        if ok and f then
+            local okW, writeErr = pcall(function() f:write(tostring(content or "")) end)
+            pcall(function() f:close() end)
+            if okW then
+                anyOk = true
+                if not firstPath then firstPath = p end
+            else
+                lastErr = tostring(writeErr or "gagal menulis isi file")
             end
+        else
+            lastErr = tostring(openErr or (not ok and f) or ("gagal membuka " .. tostring(p)))
         end
     end
-    return anyOk, firstPath
+    return anyOk, firstPath, lastErr
 end
 
 local function parsePackLineSmart(rawLine, isCustom)
@@ -359,8 +364,12 @@ end
 
 local function saveCustomPacksToLocal()
     local serialized = serializeCustomPacks()
-    local okW, savedPath = writeLocalFileAll(CUSTOM_PACK_PATHS, serialized)
-    if writeToLocal then pcall(writeToLocal, "boren_custom_packs.txt", serialized) end
+    local okFile, savedPath, fileErr = writeLocalFileAll(CUSTOM_PACK_PATHS, serialized)
+    local okWriteLocal = false
+    if writeToLocal then
+        local okWL = pcall(writeToLocal, "boren_custom_packs.txt", serialized)
+        if okWL then okWriteLocal = true end
+    end
     local singleParts = {}
     for _, cp in ipairs(CUSTOM_PACKS) do
         table.insert(singleParts, string.format("%s:%s:%d:%s",
@@ -372,11 +381,31 @@ local function saveCustomPacksToLocal()
     end
     local singleStr = table.concat(singleParts, ";")
     LOCAL_CFG_STORE["custom_packs_raw"] = singleStr
+    local okPref, prefErr = false, "Preferences store tidak tersedia"
     if PREF_STORE and PREF_STORE.set then
-        pcall(function() PREF_STORE:set("custom_packs_raw", singleStr) end)
-        if PREF_STORE.save then pcall(function() PREF_STORE:save() end) end
+        local okSet, setErr = pcall(function() PREF_STORE:set("custom_packs_raw", singleStr) end)
+        if okSet then
+            okPref = true
+            prefErr = nil
+            if PREF_STORE.save then
+                local okSv, svErr = pcall(function() PREF_STORE:save() end)
+                if not okSv then
+                    prefErr = tostring(svErr or "Preferences save gagal")
+                end
+            end
+        else
+            prefErr = tostring(setErr or "Preferences set gagal")
+        end
     end
-    return okW, savedPath
+    local anySaved = (okFile == true) or (okWriteLocal == true) or (okPref == true)
+    return anySaved, {
+        ok_file        = (okFile == true),
+        saved_path     = savedPath,
+        file_err       = fileErr,
+        ok_write_local = okWriteLocal,
+        ok_pref        = okPref,
+        pref_err       = prefErr,
+    }
 end
 
 local function loadCustomPacksFromLocal()
@@ -592,9 +621,10 @@ function _BP.showWarningPopup(title, msg, alias)
     notifyUser(m)
     if sendDialog then
         pcall(sendDialog, {
-            title = t,
-            alias = tostring(alias or "bp_warning_pop"),
+            title   = t,
+            alias   = tostring(alias or "bp_warning_pop"),
             message = m,
+            confirm = "Tutup",
         })
     end
 end
@@ -845,6 +875,12 @@ local function readGLRawString(alias)
                 if s ~= "" then return s end
                 sawEmpty = true
             end
+        end
+        local ok0, v0 = pcall(getValue, alias)
+        if ok0 and type(v0) == "string" then
+            local s0 = trimStr(v0)
+            if s0 ~= "" then return s0 end
+            sawEmpty = true
         end
         if sawEmpty then return "" end
     end
@@ -2429,105 +2465,179 @@ local function initBuyPackNativeUI()
         return CFG.shop_search
     end
 
-local function handleAddCustomPackFromUI()
+    local function handleAddCustomPackFromUI()
         local function cleanCustomField(v)
             local s = trimStr(v)
             if s == "0" or s:lower() == "nil" then return "" end
             return s
         end
-        local qQuick = cleanCustomField(STATE.cp_q_dirty and CFG.custom_quick_buf or readGLString("bp_custom_quick", CFG.custom_quick_buf))
-        local qTitle = cleanCustomField(STATE.cp_t_dirty and CFG.custom_title_buf or readGLString("bp_custom_title", CFG.custom_title_buf))
-        local qCode  = cleanCustomField(STATE.cp_c_dirty and CFG.custom_code_buf  or readGLString("bp_custom_code",  CFG.custom_code_buf))
-        local qIds   = cleanCustomField(STATE.cp_i_dirty and CFG.custom_ids_buf   or readGLString("bp_custom_ids",   CFG.custom_ids_buf))
-        local bufPrice = tonumber((tostring(CFG.custom_price_buf or ""):gsub("[,%s]", ""))) or 0
-        local qPrice = STATE.cp_p_dirty and bufPrice or (readGLInt("bp_custom_price") or bufPrice)
+        local function readCustomFieldBest(alias, bufVal, isDirty)
+            local glVal = cleanCustomField(readGLRawString(alias))
+            local bufClean = cleanCustomField(bufVal)
+            if glVal ~= "" and (not isDirty or bufClean == "") then
+                return glVal
+            end
+            if bufClean ~= "" then
+                return bufClean
+            end
+            return glVal
+        end
 
-        local useQuick = (qQuick ~= "") and (STATE.cp_q_dirty or qCode == "")
-        local newEntry = nil
-        if useQuick then
-            newEntry = parsePackLineSmart(qQuick, true)
-        elseif trimStr(qCode) ~= "" then
-            if qCode:find(":", 1, true) or qCode:find("|", 1, true) then
-                newEntry = parsePackLineSmart(qCode, true)
-            else
-                local safeTitle = sanitizeDialogText(trimStr(qTitle)):gsub(":", " ")
-                local safeCode  = sanitizeDialogText(trimStr(qCode)):gsub(":", "_")
+        local okRun, runErr = pcall(function()
+            local qQuick = readCustomFieldBest("bp_custom_quick", CFG.custom_quick_buf, STATE.cp_q_dirty)
+            local qTitle = readCustomFieldBest("bp_custom_title", CFG.custom_title_buf, STATE.cp_t_dirty)
+            local qCode  = readCustomFieldBest("bp_custom_code",  CFG.custom_code_buf,  STATE.cp_c_dirty)
+            local qIds   = readCustomFieldBest("bp_custom_ids",   CFG.custom_ids_buf,   STATE.cp_i_dirty)
+            local bufPrice = tonumber((tostring(CFG.custom_price_buf or ""):gsub("[,%s]", ""))) or 0
+            local glPrice = readGLInt("bp_custom_price")
+            local qPrice = (STATE.cp_p_dirty and bufPrice > 0) and bufPrice or (glPrice or bufPrice)
+
+            local function parseCodeInput(codeRaw)
+                if codeRaw:find(":", 1, true) or codeRaw:find("|", 1, true) then
+                    return parsePackLineSmart(codeRaw, true)
+                end
+                local safeTitle = sanitizeDialogText(qTitle):gsub(":", " ")
+                local safeCode  = sanitizeDialogText(codeRaw):gsub(":", "_")
                 local combined = string.format("%s:%s:%d:%s",
                     (safeTitle ~= "" and safeTitle or safeCode),
                     safeCode,
                     math.max(0, math.floor(tonumber(qPrice) or 0)),
-                    trimStr(qIds)
+                    qIds
                 )
-                newEntry = parsePackLineSmart(combined, true)
+                return parsePackLineSmart(combined, true)
             end
-        end
 
-        if newEntry then
-            if trimStr(qTitle) ~= "" and (newEntry.title == newEntry.code or not useQuick) then
-                newEntry.title = sanitizeDialogText(trimStr(qTitle))
+            local useQuick = (qQuick ~= "") and (STATE.cp_q_dirty or qCode == "")
+            local newEntry = nil
+            if useQuick then
+                newEntry = parsePackLineSmart(qQuick, true)
+                if (not newEntry) and qCode ~= "" then
+                    useQuick = false
+                    newEntry = parseCodeInput(qCode)
+                end
+            elseif qCode ~= "" then
+                newEntry = parseCodeInput(qCode)
             end
-            if trimStr(qIds) ~= "" and trimStr(newEntry.ids) == "" then
-                local resolved = parsePackItemIDs(qIds)
-                local outIds = {}
-                for _, nid in ipairs(resolved) do table.insert(outIds, tostring(nid)) end
-                newEntry.ids = table.concat(outIds, ",")
+
+            if newEntry then
+                if qTitle ~= "" and (newEntry.title == newEntry.code or not useQuick) then
+                    newEntry.title = sanitizeDialogText(qTitle)
+                end
+                if qIds ~= "" and trimStr(newEntry.ids) == "" then
+                    local resolved = parsePackItemIDs(qIds)
+                    local outIds = {}
+                    for _, nid in ipairs(resolved) do table.insert(outIds, tostring(nid)) end
+                    newEntry.ids = table.concat(outIds, ",")
+                end
+                if qPrice > 0 and (tonumber(newEntry.price) or 0) == 0 then
+                    newEntry.price = math.max(0, math.floor(qPrice))
+                end
             end
-            if qPrice > 0 and (tonumber(newEntry.price) or 0) == 0 then
-                newEntry.price = math.max(0, math.floor(qPrice))
+
+            if not newEntry then
+                local reason
+                if qQuick == "" and qCode == "" then
+                    reason = "Kolom 'Quick Add' dan 'Debug Code' terbaca kosong.\n\n"
+                        .. "Tips: Pastikan ketik lalu tekan Enter/Done di keyboard sebelum tekan '+ Add & Save'."
+                else
+                    reason = string.format(
+                        "Format input tidak valid atau memakai kode terlarang ('0' / 'nil').\n\nTerbaca:\n- Quick Add: %s\n- Debug Code: %s\n- Pack Label: %s\n- Item IDs: %s",
+                        qQuick ~= "" and qQuick or "(kosong)",
+                        qCode ~= "" and qCode or "(kosong)",
+                        qTitle ~= "" and qTitle or "(kosong)",
+                        qIds ~= "" and qIds or "(kosong)"
+                    )
+                end
+                setStatus("Gagal Simpan Custom Pack", reason)
+                _BP.showWarningPopup("Gagal Menyimpan Pack", "Alasan:\n" .. reason, "bp_custom_save_fail_pop")
+                return
             end
-        end
 
-        if not newEntry then
-            setStatus("Error Custom Pack", "Kode Debug Pack kosong / format tidak valid.")
-            notifyUser("Isi 'Debug Code' atau 'Quick Add (debug:id)' terlebih dahulu!")
-            return
-        end
+            local prevList = {}
+            for i, cp in ipairs(CUSTOM_PACKS) do prevList[i] = cp end
 
-        local updated = false
-        for i, cp in ipairs(CUSTOM_PACKS) do
-            if cp.code:lower() == newEntry.code:lower() then
-                CUSTOM_PACKS[i] = newEntry
-                updated = true
-                break
+            local updated = false
+            for i, cp in ipairs(CUSTOM_PACKS) do
+                if cp.code:lower() == newEntry.code:lower() then
+                    CUSTOM_PACKS[i] = newEntry
+                    updated = true
+                    break
+                end
             end
+            if not updated then
+                table.insert(CUSTOM_PACKS, 1, newEntry)
+            end
+
+            local okSave, saveInfo = saveCustomPacksToLocal()
+            if not okSave then
+                CUSTOM_PACKS = prevList
+                local reason = string.format(
+                    "Semua media penyimpanan gagal ditulis!\n\n- File Lokal: %s\n- Preferences: %s",
+                    tostring(saveInfo and saveInfo.file_err or "gagal"),
+                    tostring(saveInfo and saveInfo.pref_err or "gagal")
+                )
+                setStatus("Gagal Simpan Custom Pack", reason)
+                _BP.showWarningPopup("Gagal Menyimpan Pack", reason, "bp_custom_save_fail_pop")
+                return
+            end
+
+            upsertPackEntry(newEntry, true)
+
+            CFG.custom_quick_buf = ""
+            CFG.custom_title_buf = ""
+            CFG.custom_code_buf  = ""
+            CFG.custom_ids_buf   = ""
+            CFG.custom_price_buf = "0"
+            STATE.cp_q_dirty = false
+            STATE.cp_t_dirty = false
+            STATE.cp_c_dirty = false
+            STATE.cp_i_dirty = false
+            STATE.cp_p_dirty = false
+            local prevIgnore = STATE.ignore_ui_sync
+            STATE.ignore_ui_sync = true
+            if editValue then
+                pcall(editValue, "bp_custom_quick", "")
+                pcall(editValue, "bp_custom_title", "")
+                pcall(editValue, "bp_custom_code", "")
+                pcall(editValue, "bp_custom_ids", "")
+                pcall(editValue, "bp_custom_price", "0")
+            end
+            STATE.ignore_ui_sync = prevIgnore
+
+            selectedCustomIdx = nil
+            customPage = 1
+            pcall(applySelectedPack, newEntry)
+            pcall(rebuildBuyAndCustomTabs)
+
+            local fileStatus = saveInfo.ok_file
+                and ("Tersimpan (" .. tostring(saveInfo.saved_path or "file lokal") .. ")")
+                or (saveInfo.ok_write_local and "Tersimpan (writeToLocal)"
+                or ("Lewati (" .. tostring(saveInfo.file_err or "tidak bisa tulis file") .. ")"))
+            local prefStatus = saveInfo.ok_pref
+                and "Tersimpan (Preferences)"
+                or ("Gagal (" .. tostring(saveInfo.pref_err or "-") .. ")")
+
+            local detailMsg = string.format(
+                "%s berhasil %s!\n\nNama: %s\nDebug Code: %s\nHarga: %d Gems\nItem IDs: %s\nTotal Custom Pack: %d\n\nPenyimpanan:\n- File: %s\n- Pref: %s",
+                newEntry.title,
+                updated and "diperbarui" or "ditambahkan",
+                newEntry.title,
+                newEntry.code,
+                tonumber(newEntry.price) or 0,
+                (newEntry.ids ~= "" and newEntry.ids or "Auto-Deteksi"),
+                #CUSTOM_PACKS,
+                fileStatus,
+                prefStatus
+            )
+            logMsg(string.format("Custom Pack '%s' [%s] tersimpan!", newEntry.title, newEntry.code))
+            _BP.showWarningPopup("Berhasil Menyimpan Pack!", detailMsg, "bp_custom_save_ok_pop")
+        end)
+
+        if not okRun then
+            local errMsg = "Terjadi error internal saat menyimpan:\n" .. tostring(runErr)
+            setStatus("Error Simpan Pack", tostring(runErr))
+            _BP.showWarningPopup("Gagal Menyimpan (Error)", errMsg, "bp_custom_save_err_pop")
         end
-        if not updated then
-            table.insert(CUSTOM_PACKS, 1, newEntry)
-        end
-
-        upsertPackEntry(newEntry, true)
-        saveCustomPacksToLocal()
-
-        CFG.custom_quick_buf = ""
-        CFG.custom_title_buf = ""
-        CFG.custom_code_buf  = ""
-        CFG.custom_ids_buf   = ""
-        CFG.custom_price_buf = "0"
-        STATE.cp_q_dirty = false
-        STATE.cp_t_dirty = false
-        STATE.cp_c_dirty = false
-        STATE.cp_i_dirty = false
-        STATE.cp_p_dirty = false
-        local prevIgnore = STATE.ignore_ui_sync
-        STATE.ignore_ui_sync = true
-        if editValue then
-            pcall(editValue, "bp_custom_quick", "")
-            pcall(editValue, "bp_custom_title", "")
-            pcall(editValue, "bp_custom_code", "")
-            pcall(editValue, "bp_custom_ids", "")
-            pcall(editValue, "bp_custom_price", "0")
-        end
-        STATE.ignore_ui_sync = prevIgnore
-
-        selectedCustomIdx = nil
-        customPage = 1
-        applySelectedPack(newEntry)
-        rebuildBuyAndCustomTabs()
-        if applyHook then pcall(applyHook) end
-
-        local msg = string.format("Custom Pack '%s' [%s] tersimpan & aktif!", newEntry.title, newEntry.code)
-        logMsg(msg)
-        notifyUser(msg)
     end
 
     local function handleBuyPackUIValue(vtype, name, value)
