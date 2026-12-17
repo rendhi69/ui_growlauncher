@@ -160,11 +160,11 @@ local DEBUGPACK_CACHE_PATHS = {
 }
 
 local CUSTOM_PACK_PATHS = {
-    "boren_custom_packs.txt",
-    "ScriptLua/boren_custom_packs.txt",
     "/storage/emulated/0/Download/boren_custom_packs.txt",
     "/storage/emulated/0/Android/media/launcher.powerkuy.growlauncher/ScriptLua/boren_custom_packs.txt",
     "/storage/emulated/0/Android/data/launcher.powerkuy.growlauncher/files/ScriptLua/boren_custom_packs.txt",
+    "ScriptLua/boren_custom_packs.txt",
+    "boren_custom_packs.txt",
 }
 
 local PACK_CATALOG = {}
@@ -210,6 +210,24 @@ local function writeLocalFileAny(paths, content)
     return false, nil
 end
 
+local function writeLocalFileAll(paths, content)
+    local anyOk, firstPath = false, nil
+    if io and io.open then
+        for _, p in ipairs(paths) do
+            local ok, f = pcall(io.open, p, "w")
+            if ok and f then
+                local okW = pcall(function() f:write(tostring(content or "")) end)
+                pcall(function() f:close() end)
+                if okW then
+                    anyOk = true
+                    if not firstPath then firstPath = p end
+                end
+            end
+        end
+    end
+    return anyOk, firstPath
+end
+
 local function parsePackLineSmart(rawLine, isCustom)
     local ln = trimStr(rawLine)
     if ln == "" or ln:sub(1, 2) == "--" or ln:sub(1, 1) == "#" or ln == "]]" or ln:find("^packs%s*=") then
@@ -218,10 +236,15 @@ local function parsePackLineSmart(rawLine, isCustom)
     ln = trimStr(ln:gsub("%]%]%s*$", ""))
     if ln == "" then return nil end
 
+    local sep = ":"
+    if (not ln:find(":", 1, true)) and ln:find("|", 1, true) then
+        sep = "|"
+    end
+
     local parts = {}
     local startIdx = 1
     while true do
-        local pos = ln:find(":", startIdx, true)
+        local pos = ln:find(sep, startIdx, true)
         if not pos then
             table.insert(parts, trimStr(ln:sub(startIdx)))
             break
@@ -316,9 +339,7 @@ local function loadPacksIntoCatalog(rawText, isCustom)
 end
 
 local function serializeCustomPacks()
-    local lines = {
-        "-- Boren Custom Packs (Format: Nama:DebugCode:HargaGems:ID1,ID2)"
-    }
+    local lines = {}
     for _, cp in ipairs(CUSTOM_PACKS) do
         table.insert(lines, string.format("%s:%s:%d:%s",
             sanitizeDialogText(cp.title),
@@ -327,14 +348,29 @@ local function serializeCustomPacks()
             tostring(cp.ids or "")
         ))
     end
-    return table.concat(lines, "\n") .. "\n"
+    if #lines == 0 then
+        return "-- Boren Custom Packs (Format: Nama:DebugCode:HargaGems:ID1,ID2)\n"
+    end
+    return "-- Boren Custom Packs (Format: Nama:DebugCode:HargaGems:ID1,ID2)\n" .. table.concat(lines, "\n") .. "\n"
 end
 
 local function saveCustomPacksToLocal()
     local serialized = serializeCustomPacks()
-    local okW, savedPath = writeLocalFileAny(CUSTOM_PACK_PATHS, serialized)
+    local okW, savedPath = writeLocalFileAll(CUSTOM_PACK_PATHS, serialized)
+    if writeToLocal then pcall(writeToLocal, "boren_custom_packs.txt", serialized) end
+    local singleParts = {}
+    for _, cp in ipairs(CUSTOM_PACKS) do
+        table.insert(singleParts, string.format("%s:%s:%d:%s",
+            sanitizeDialogText(cp.title),
+            sanitizeDialogText(cp.code),
+            math.floor(tonumber(cp.price) or 0),
+            tostring(cp.ids or "")
+        ))
+    end
+    local singleStr = table.concat(singleParts, ";")
+    LOCAL_CFG_STORE["custom_packs_raw"] = singleStr
     if PREF_STORE and PREF_STORE.set then
-        pcall(function() PREF_STORE:set("custom_packs_raw", serialized) end)
+        pcall(function() PREF_STORE:set("custom_packs_raw", singleStr) end)
         if PREF_STORE.save then pcall(function() PREF_STORE:save() end) end
     end
     return okW, savedPath
@@ -343,19 +379,22 @@ end
 local function loadCustomPacksFromLocal()
     CUSTOM_PACKS = {}
     local rawTxt = readLocalFileAny(CUSTOM_PACK_PATHS)
-    if (not rawTxt or trimStr(rawTxt) == "") then
-        rawTxt = tostring(loadPref("custom_packs_raw", "") or "")
-    end
     local loaded = 0
     local seenCustom = {}
-    for line in tostring(rawTxt or ""):gmatch("[^\r\n]+") do
-        local entry = parsePackLineSmart(line, true)
-        if entry and not seenCustom[entry.code:lower()] then
-            seenCustom[entry.code:lower()] = true
-            table.insert(CUSTOM_PACKS, entry)
-            upsertPackEntry(entry, true)
-            loaded = loaded + 1
+    local function ingestRaw(src)
+        for line in tostring(src or ""):gmatch("[^;\r\n]+") do
+            local entry = parsePackLineSmart(line, true)
+            if entry and not seenCustom[entry.code:lower()] then
+                seenCustom[entry.code:lower()] = true
+                table.insert(CUSTOM_PACKS, entry)
+                upsertPackEntry(entry, true)
+                loaded = loaded + 1
+            end
         end
+    end
+    ingestRaw(rawTxt)
+    if loaded == 0 then
+        ingestRaw(tostring(loadPref("custom_packs_raw", "") or ""))
     end
     return loaded
 end
@@ -516,6 +555,11 @@ local STATE = {
     suppress_store_until = 0,
     logged_store_block   = false,
     ignore_ui_sync       = false,
+    cp_q_dirty           = false,
+    cp_t_dirty           = false,
+    cp_c_dirty           = false,
+    cp_i_dirty           = false,
+    cp_p_dirty           = false,
     pack_source_label    = initialPackSrc,
 }
 
@@ -2371,31 +2415,21 @@ local function initBuyPackNativeUI()
         return CFG.shop_search
     end
 
-    local function handleAddCustomPackFromUI()
-        local qQuick = (trimStr(CFG.custom_quick_buf) ~= "") and CFG.custom_quick_buf or readGLString("bp_custom_quick", "")
-        local qTitle = (trimStr(CFG.custom_title_buf) ~= "") and CFG.custom_title_buf or readGLString("bp_custom_title", "")
-        local qCode  = (trimStr(CFG.custom_code_buf) ~= "")  and CFG.custom_code_buf  or readGLString("bp_custom_code", "")
-        local qIds   = (trimStr(CFG.custom_ids_buf) ~= "")   and CFG.custom_ids_buf   or readGLString("bp_custom_ids", "")
+local function handleAddCustomPackFromUI()
+        local qQuick = STATE.cp_q_dirty and trimStr(CFG.custom_quick_buf) or readGLString("bp_custom_quick", trimStr(CFG.custom_quick_buf))
+        local qTitle = STATE.cp_t_dirty and trimStr(CFG.custom_title_buf) or readGLString("bp_custom_title", trimStr(CFG.custom_title_buf))
+        local qCode  = STATE.cp_c_dirty and trimStr(CFG.custom_code_buf)  or readGLString("bp_custom_code",  trimStr(CFG.custom_code_buf))
+        local qIds   = STATE.cp_i_dirty and trimStr(CFG.custom_ids_buf)   or readGLString("bp_custom_ids",   trimStr(CFG.custom_ids_buf))
         local bufPrice = tonumber((tostring(CFG.custom_price_buf or ""):gsub("[,%s]", ""))) or 0
-        local glPrice  = readGLInt("bp_custom_price") or 0
-        local qPrice   = (bufPrice > 0) and bufPrice or glPrice
+        local qPrice = STATE.cp_p_dirty and bufPrice or (readGLInt("bp_custom_price") or bufPrice)
 
+        local useQuick = (trimStr(qQuick) ~= "") and (STATE.cp_q_dirty or trimStr(qCode) == "")
         local newEntry = nil
-        if trimStr(qQuick) ~= "" then
+        if useQuick then
             newEntry = parsePackLineSmart(qQuick, true)
         elseif trimStr(qCode) ~= "" then
-            if qCode:find(":", 1, true) then
+            if qCode:find(":", 1, true) or qCode:find("|", 1, true) then
                 newEntry = parsePackLineSmart(qCode, true)
-                if newEntry and trimStr(qTitle) ~= "" then newEntry.title = trimStr(qTitle) end
-                if newEntry and trimStr(qIds) ~= "" and newEntry.ids == "" then
-                    local parsedIds = {}
-                    for tok in qIds:gmatch("[^,%s;]+") do
-                        local n = tonumber(tok)
-                        if n and n > 0 then table.insert(parsedIds, tostring(math.floor(n))) end
-                    end
-                    newEntry.ids = table.concat(parsedIds, ",")
-                end
-                if newEntry and qPrice > 0 and newEntry.price == 0 then newEntry.price = math.floor(qPrice) end
             else
                 local safeTitle = sanitizeDialogText(trimStr(qTitle)):gsub(":", " ")
                 local safeCode  = sanitizeDialogText(trimStr(qCode)):gsub(":", "_")
@@ -2406,6 +2440,21 @@ local function initBuyPackNativeUI()
                     trimStr(qIds)
                 )
                 newEntry = parsePackLineSmart(combined, true)
+            end
+        end
+
+        if newEntry then
+            if trimStr(qTitle) ~= "" and (newEntry.title == newEntry.code or not useQuick) then
+                newEntry.title = sanitizeDialogText(trimStr(qTitle))
+            end
+            if trimStr(qIds) ~= "" and trimStr(newEntry.ids) == "" then
+                local resolved = parsePackItemIDs(qIds)
+                local outIds = {}
+                for _, nid in ipairs(resolved) do table.insert(outIds, tostring(nid)) end
+                newEntry.ids = table.concat(outIds, ",")
+            end
+            if qPrice > 0 and (tonumber(newEntry.price) or 0) == 0 then
+                newEntry.price = math.max(0, math.floor(qPrice))
             end
         end
 
@@ -2427,7 +2476,7 @@ local function initBuyPackNativeUI()
             table.insert(CUSTOM_PACKS, 1, newEntry)
         end
 
-        upsertPackEntry(newEntry, false)
+        upsertPackEntry(newEntry, true)
         saveCustomPacksToLocal()
 
         CFG.custom_quick_buf = ""
@@ -2435,6 +2484,13 @@ local function initBuyPackNativeUI()
         CFG.custom_code_buf  = ""
         CFG.custom_ids_buf   = ""
         CFG.custom_price_buf = "0"
+        STATE.cp_q_dirty = false
+        STATE.cp_t_dirty = false
+        STATE.cp_c_dirty = false
+        STATE.cp_i_dirty = false
+        STATE.cp_p_dirty = false
+        local prevIgnore = STATE.ignore_ui_sync
+        STATE.ignore_ui_sync = true
         if editValue then
             pcall(editValue, "bp_custom_quick", "")
             pcall(editValue, "bp_custom_title", "")
@@ -2442,10 +2498,13 @@ local function initBuyPackNativeUI()
             pcall(editValue, "bp_custom_ids", "")
             pcall(editValue, "bp_custom_price", "0")
         end
+        STATE.ignore_ui_sync = prevIgnore
 
         selectedCustomIdx = nil
         customPage = 1
         applySelectedPack(newEntry)
+        rebuildBuyAndCustomTabs()
+        if applyHook then pcall(applyHook) end
 
         local msg = string.format("Custom Pack '%s' [%s] tersimpan & aktif!", newEntry.title, newEntry.code)
         logMsg(msg)
@@ -2525,9 +2584,15 @@ local function initBuyPackNativeUI()
                 local rem = table.remove(CUSTOM_PACKS, selectedCustomIdx)
                 selectedCustomIdx = nil
                 STATE.cp_del_mode = false
-                if editToggle then pcall(editToggle, "bp_cp_del_mode", false) end
+                if editToggle then
+                    local prevIgnore = STATE.ignore_ui_sync
+                    STATE.ignore_ui_sync = true
+                    pcall(editToggle, "bp_cp_del_mode", false)
+                    STATE.ignore_ui_sync = prevIgnore
+                end
                 saveCustomPacksToLocal()
                 reloadAllPackSources(false)
+                rebuildBuyAndCustomTabs()
                 notifyUser("Custom Pack dihapus: " .. tostring(rem and rem.title or ""))
             else
                 applySelectedPack(CUSTOM_PACKS[selectedCustomIdx])
@@ -2563,14 +2628,19 @@ local function initBuyPackNativeUI()
             end
         elseif name == "bp_custom_quick" then
             CFG.custom_quick_buf = trimStr(value)
+            STATE.cp_q_dirty = true
         elseif name == "bp_custom_title" then
             CFG.custom_title_buf = trimStr(value)
+            STATE.cp_t_dirty = true
         elseif name == "bp_custom_code" then
             CFG.custom_code_buf = trimStr(value)
+            STATE.cp_c_dirty = true
         elseif name == "bp_custom_ids" then
             CFG.custom_ids_buf = trimStr(value)
+            STATE.cp_i_dirty = true
         elseif name == "bp_custom_price" then
             CFG.custom_price_buf = trimStr(value)
+            STATE.cp_p_dirty = true
         elseif name == "bp_btn_add_custom_pack" then
             handleAddCustomPackFromUI()
         elseif name == "bp_btn_pick_custom_popup" then
@@ -2591,6 +2661,7 @@ local function initBuyPackNativeUI()
             selectedCustomIdx = nil
             saveCustomPacksToLocal()
             reloadAllPackSources(false)
+            rebuildBuyAndCustomTabs()
             notifyUser("Semua Custom Pack lokal berhasil dihapus.")
         elseif name == "bp_btn_refresh_ui" then
             rebuildBuyAndCustomTabs()
